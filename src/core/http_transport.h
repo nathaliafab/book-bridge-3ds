@@ -65,7 +65,6 @@ typedef struct bb_http_transport {
     bb_http_result (*perform)(struct bb_http_transport *self, const bb_http_request *req);
     /* Forget the session cookie (called after pairing). May be NULL. */
     void (*clear_cookies)(struct bb_http_transport *self);
-    void *impl;
 } bb_http_transport;
 
 #endif

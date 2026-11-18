@@ -18,7 +18,6 @@ bb_status bb_api_init(bb_api *api, bb_http_transport *http, const char *base_url
     if (!bb_token_is_valid(token)) return BB_ERR_INVALID_ARG;
     if (strlen(base_url) >= sizeof api->base) return BB_ERR_TOO_BIG;
     api->http = http;
-    api->allow_loopback = allow_loopback;
     strcpy(api->base, base_url);
     strcpy(api->token, token);
     return BB_OK;
@@ -61,10 +60,7 @@ bb_status bb_api_health(bb_api *api, char *version, size_t version_size)
     r = exchange(api, "GET", url, false, &body, &code);
     if (r == BB_OK) {
         const char *s = bb_buf_cstr(&body);
-        char tmp[32];
-        r = s ? bb_json_parse_health(s, body.len, version ? version : tmp,
-                                     version ? version_size : sizeof tmp)
-              : BB_ERR_NOMEM;
+        r = s ? bb_json_parse_health(s, body.len, version, version ? version_size : 0) : BB_ERR_NOMEM;
     }
     bb_buf_free(&body);
     return r;
@@ -89,21 +85,6 @@ bb_status bb_api_list(bb_api *api, const char *path, bb_entry_list *out)
     if (!api || !path || !out) return BB_ERR_INVALID_ARG;
     char url[2048];
     bb_status r = bb_url_build(api->base, "/api/v1/files", path, NULL, url, sizeof url);
-    return r == BB_OK ? get_listing(api, url, out) : r;
-}
-
-bb_status bb_api_search(bb_api *api, const char *root, const char *query, int limit,
-                        bb_entry_list *out)
-{
-    if (!api || !root || !query || !out || query[0] == '\0' || strlen(query) > 256)
-        return BB_ERR_INVALID_ARG;
-    if (limit < 1) limit = 1;
-    if (limit > 1000) limit = 1000;
-    char enc[800], extra[900], url[2048];
-    if (bb_url_encode(query, false, enc, sizeof enc) < 0) return BB_ERR_TOO_BIG;
-    if (snprintf(extra, sizeof extra, "q=%s&limit=%d", enc, limit) >= (int)sizeof extra)
-        return BB_ERR_TOO_BIG;
-    bb_status r = bb_url_build(api->base, "/api/v1/search", root, extra, url, sizeof url);
     return r == BB_OK ? get_listing(api, url, out) : r;
 }
 
@@ -207,6 +188,9 @@ bb_status bb_api_upload(bb_api *api, const char *path, bb_read_fn read, void *ct
 
     bb_http_result res = api->http->perform(api->http, &req);
     bb_buf_free(&resp);
+    /* A server that refuses early (409, 413...) makes the transport abort the rest of the send:
+     * report the refusal, not "network error". */
+    if (res.status != 0 && (res.status < 200 || res.status >= 300)) return bb_status_from_http(res.status);
     if (res.aborted_by_callback) return BB_ERR_CANCELLED;
     if (res.transport_error || res.status == 0) return BB_ERR_NETWORK;
     return bb_status_from_http(res.status);

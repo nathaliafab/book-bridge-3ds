@@ -190,7 +190,7 @@ void ui_icon_wifi(float x, float y, u32 rgba)
 
 /* ---- logo ---- */
 
-/* Same geometry as meta/logo.svg: two arch halves, two posts and a deck, on a 404-unit-wide base. */
+/* The Book Bridge arch, built from shapes: two arch halves, two posts and a deck on a 404-unit-wide base. */
 void ui_logo(float x, float y, float size, u32 left, u32 right)
 {
     const float s = size / 404.0f;

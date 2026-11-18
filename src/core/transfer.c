@@ -49,11 +49,28 @@ static bool on_status(int status, int64_t content_length, void *ctx)
     return false; /* anything else: do not write the error body into the book file */
 }
 
+/* Called by the transport about once a second even when no data arrives, so a stalled download can be cancelled. */
+static bool on_progress(int64_t done, int64_t total, void *ctx)
+{
+    dl_state *s = ctx;
+    (void)done;
+    (void)total;
+    if (s->hooks && s->hooks->cancelled && s->hooks->cancelled(s->hooks->ctx)) {
+        s->user_cancelled = true;
+        return false;
+    }
+    return true;
+}
+
 static size_t on_write(const void *data, size_t len, void *ctx)
 {
     dl_state *s = ctx;
     if (s->hooks && s->hooks->cancelled && s->hooks->cancelled(s->hooks->ctx)) {
         s->user_cancelled = true;
+        return 0;
+    }
+    if (s->total >= 0 && s->offset + (int64_t)len > s->total) { /* longer than the listing said: stop, do not fill the card */
+        s->err = BB_ERR_INTEGRITY;
         return 0;
     }
     if (s->fs->write(s->fs->ctx, s->handle, data, len) != BB_OK) {
@@ -126,10 +143,12 @@ bb_status bb_transfer_download(bb_api *api, bb_fs *fs, const char *remote_path,
 
     /* 2. resume point and free-space check */
     int64_t have = fs->size(fs->ctx, part_p);
-    if (have < 0) have = 0;
+    bool have_part = have >= 0;
+    if (!have_part) have = 0;
     if (expected_size >= 0 && have > expected_size) {
         (void)fs->remove(fs->ctx, part_p);
         have = 0;
+        have_part = false;
     }
     if (expected_size >= 0) {
         int64_t freeb = fs->free_space(fs->ctx, dest_dir);
@@ -138,14 +157,17 @@ bb_status bb_transfer_download(bb_api *api, bb_fs *fs, const char *remote_path,
     }
 
     /* 3. download (skipped when the .part file is already complete) */
-    if (!(expected_size >= 0 && have == expected_size)) {
+    if (!(expected_size >= 0 && have_part && have == expected_size)) { /* an empty book still needs its GET */
         dl_state st = {fs, NULL, part_p, have, expected_size, have > 0, BB_OK, false, hooks};
         r = fs->open_write(fs->ctx, part_p, have > 0, &st.handle);
         if (r != BB_OK) return r;
-        bb_download_sink sink = {on_write, on_status, NULL, &st};
+        bb_download_sink sink = {on_write, on_status, on_progress, &st};
         r = bb_api_download(api, remote_path, have > 0 ? have : -1, &sink);
         if (st.handle) fs->close(fs->ctx, st.handle);
-        if (st.err != BB_OK) return st.err;
+        if (st.err != BB_OK) {
+            if (st.err == BB_ERR_INTEGRITY) (void)fs->remove(fs->ctx, part_p); /* the server is not honest about the size */
+            return st.err;
+        }
         /* the transport aborted for a reason other than the user (e.g. unexpected 206) */
         if (r == BB_ERR_CANCELLED && !st.user_cancelled) r = BB_ERR_NETWORK;
         if (r == BB_ERR_CONFLICT && have > 0) { /* HTTP 416: stale range, start over */

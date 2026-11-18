@@ -12,10 +12,6 @@
 #define BB_CONFIG_MAX_BYTES 4096
 #define BB_DIR_MAX 160
 
-/*
- * Stored on the SD card as sdmc:/3ds/bookbridge/config.json. The card is NOT encrypted,
- * so the file only ever holds the revocable personal token - never the owner password.
- */
 #define BB_NAME_LEN 32
 #define BB_MAX_RECENT 2
 
@@ -26,6 +22,10 @@ typedef struct bb_saved {
     char token[BB_TOKEN_MAX_LEN + 1];
 } bb_saved;
 
+/*
+ * Stored on the SD card as sdmc:/3ds/bookbridge/config.json. The card is NOT encrypted, so the file
+ * holds only revocable personal tokens (the active Kindle's and the saved ones) - never the owner password.
+ */
 typedef struct bb_config {
     char name[BB_NAME_LEN];    /* label of the active Kindle, e.g. "Kindle at 192.168.0.42" */
     char base_url[128];        /* e.g. http://192.168.0.42:54321                  */

@@ -18,7 +18,6 @@ typedef struct bb_api {
     bb_http_transport *http;
     char base[BB_BASE_URL_MAX];
     char token[BB_TOKEN_MAX_LEN + 1];
-    bool allow_loopback;
 } bb_api;
 
 /* Validates the base URL against net_policy and the token charset, then copies both. */
@@ -31,10 +30,6 @@ bb_status bb_api_health(bb_api *api, char *version, size_t version_size);
 
 /* GET /api/v1/files?path=...  (one directory) */
 bb_status bb_api_list(bb_api *api, const char *path, bb_entry_list *out);
-
-/* GET /api/v1/search?path=...&q=...&limit=...  (recursive; caller must filter results) */
-bb_status bb_api_search(bb_api *api, const char *root, const char *query, int limit,
-                        bb_entry_list *out);
 
 /* GET /api/v1/usage */
 bb_status bb_api_usage(bb_api *api, int64_t *used, int64_t *total);

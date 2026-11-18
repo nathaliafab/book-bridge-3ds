@@ -21,6 +21,7 @@
 #define APP_DIR "sdmc:/3ds/bookbridge"
 #define CONFIG_PATH APP_DIR "/config.json"
 #define CONFIG_TMP APP_DIR "/config.json.tmp"
+#define INTRO_MARK APP_DIR "/intro.seen" /* exists once the first-run screen was dismissed */
 #define DEFAULT_PORT "54321"
 
 /* Default 3dsx stack is small; JSON parsing and path buffers need more headroom. */
@@ -30,7 +31,10 @@ static char g_status[160] = "";
 static bool g_status_is_error;
 static bb_config g_cfg;
 static bool g_quit;
-static bool g_help; /* "Help & settings" shown on the bottom screen */
+static bool g_help;  /* "Help & settings" on the bottom screen, safety notes on the top one */
+static bool g_intro; /* the first-run "Before you start" screen */
+
+static void draw(void);
 
 static void set_status(const char *msg, bool is_error)
 {
@@ -69,6 +73,12 @@ static bool save_config(void)
     if (!ok) { remove(CONFIG_TMP); return false; }
     remove(CONFIG_PATH); /* FAT: rename() does not replace an existing file */
     return rename(CONFIG_TMP, CONFIG_PATH) == 0;
+}
+
+/* Saves as soon as address and token are both usable, so a failed Connect never costs a retyped token. */
+static void save_if_complete(void)
+{
+    if (bb_config_validate(&g_cfg, false) == BB_OK) (void)save_config();
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -112,6 +122,7 @@ static void action_change_token(void)
     snprintf(g_cfg.token, sizeof g_cfg.token, "%s", tok);
     bb_secure_zero(tok, sizeof tok);
     set_status("Token set. Tap Connect.", false);
+    save_if_complete();
 }
 
 /* Makes url the active Kindle. A different address keeps the old Kindle under "recent". */
@@ -161,9 +172,13 @@ static void action_pair(void)
 {
     if (g_cfg.base_url[0] == '\0') { set_status("Enter the Kindle address first.", true); return; }
     if (!bb_platform_wifi_connected()) { set_status("Wi-Fi is off.", true); return; }
-    char pw[128];
-    if (!bb_platform_keyboard("ZenFM owner password (used once, not stored)", "", true, pw, sizeof pw)) return;
+    char pw[128], host[64], hint[128];
+    host_of(g_cfg.base_url, host, sizeof host);
+    /* the password travels unencrypted: say where it is going before it is typed */
+    snprintf(hint, sizeof hint, "ZenFM password for %.40s (sent once, unencrypted)", host);
+    if (!bb_platform_keyboard(hint, "", true, pw, sizeof pw)) return;
     set_status("Pairing...", false);
+    draw(); /* the call below blocks; show the message first */
     char token[BB_TOKEN_MAX_LEN + 1];
     bb_status r = bb_api_pair(bb_platform_http(), g_cfg.base_url, false, pw, "Book Bridge 3DS",
                               90L * 24 * 3600, token, sizeof token);
@@ -171,8 +186,9 @@ static void action_pair(void)
     if (r == BB_OK) {
         snprintf(g_cfg.token, sizeof g_cfg.token, "%s", token);
         set_status("Paired. Tap Connect.", false);
+        save_if_complete();
     } else {
-        set_status(bb_status_str(r), true);
+        set_status(bb_status_help(r), true);
     }
     bb_secure_zero(token, sizeof token);
 }
@@ -205,13 +221,14 @@ static void action_connect(void)
     bb_status r = bb_api_init(&api, bb_platform_http(), g_cfg.base_url, g_cfg.token, false);
     if (r != BB_OK) { set_status(bb_status_str(r), true); return; }
     set_status("Connecting...", false);
+    draw();
     r = bb_api_health(&api, NULL, 0);
     if (r == BB_OK) {
         int64_t used, total;
         r = bb_api_usage(&api, &used, &total); /* needs a valid token, so this checks it too */
     }
     bb_api_wipe(&api);
-    if (r != BB_OK) { set_status(bb_status_str(r), true); return; }
+    if (r != BB_OK) { set_status(bb_status_help(r), true); return; }
     if (!save_config()) set_status("Connected, but could not save settings.", true);
     else set_status("", false);
     if (browser_run(&g_cfg)) g_quit = true;
@@ -301,8 +318,81 @@ static void step_card(float x, int n, const char *l1, const char *l2, const char
     ui_text(x + 36, l2 ? 198 : 190, 0.34f, ui_color_muted(), sub); /* keep subtitles under ~20 characters */
 }
 
+/* ---- first-run screen and safety notes ---- */
+
+static void top_header(const char *title)
+{
+    ui_select_top();
+    ui_clear(ui_color_bg());
+    ui_rect(0, 0, UI_TOP_W, 32, ui_color_primary());
+    ui_logo(14, 8, 32, ui_color_card(), ui_color_tint());
+    ui_text(56, 4, 0.7f, ui_color_card(), title);
+}
+
+static void need_row(float y, int n, const char *text)
+{
+    ui_card(12, y, 376, 30, ui_color_card(), ui_color_line());
+    ui_circle(32, y + 15, 10, ui_color_primary());
+    char num[2] = {(char)('0' + n), 0};
+    ui_text_center(22, 20, y + 7, 0.5f, ui_color_card(), num);
+    ui_text(52, y + 7, 0.44f, ui_color_ink(), text);
+}
+
+static void draw_top_intro(void)
+{
+    top_header("Before you start");
+    ui_text(14, 40, 0.5f, ui_color_ink(), "Book Bridge moves books between a Kindle and this 3DS.");
+    ui_text(14, 62, 0.45f, ui_color_muted(), "You need:");
+    need_row(80, 1, "A jailbroken Kindle with KOReader and the ZenFM plugin.");
+    need_row(114, 2, "ZenFM running, with its plain HTTP option turned on.");
+    need_row(148, 3, "Both devices on the SAME home Wi-Fi.");
+    ui_card(12, 186, 376, 44, ui_color_card(), ui_color_line());
+    ui_circle(32, 208, 10, ui_color_warn());
+    ui_circle(32, 208, 8, ui_color_card());
+    ui_text(29, 197, 0.5f, ui_color_warn(), "!");
+    ui_text_wrap(52, 190, 330, 0.42f, ui_color_ink(),
+                 "Only DRM-free books work. Books bought in the Amazon store are protected and cannot be opened.");
+}
+
+static void draw_top_safety(void)
+{
+    static const char *const notes[4] = {
+        "Use this only on your home Wi-Fi. Plain HTTP is not encrypted.",
+        "The access token is stored unencrypted on the SD card and lets this 3DS read, add and delete files on your Kindle.",
+        "If you lose the card, revoke the token in ZenFM.",
+        "Deleting is permanent. Nothing is deleted without confirmation."};
+    top_header("Help & safety");
+    for (int i = 0; i < 4; i++) {
+        float y = 42.0f + (float)i * 45.0f;
+        ui_card(12, y, 376, 40, ui_color_card(), ui_color_line());
+        ui_circle(32, y + 20, 10, i == 3 ? ui_color_danger() : ui_color_warn());
+        ui_circle(32, y + 20, 8, ui_color_card());
+        ui_text(29, y + 9, 0.5f, i == 3 ? ui_color_danger() : ui_color_warn(), "!");
+        ui_text_wrap(52, y + 5, 330, 0.42f, ui_color_ink(), notes[i]);
+    }
+}
+
+static void draw_bottom_intro(void)
+{
+    ui_text(14, 8, 0.6f, ui_color_ink(), "Welcome");
+    ui_text(14, 40, 0.45f, ui_color_muted(), "Next you enter your Kindle's address and");
+    ui_text(14, 58, 0.45f, ui_color_muted(), "its API token. Help explains how.");
+    ui_button(12, 120, 296, 40, "A: Continue", 0.65f, UI_BTN_PRIMARY);
+    ui_button(12, 172, 296, 30, "Y: Help", 0.55f, UI_BTN_OUTLINE);
+}
+
+static void dismiss_intro(void)
+{
+    g_intro = false;
+    if (bb_platform_mkdirs(APP_DIR) != BB_OK) return;
+    FILE *f = fopen(INTRO_MARK, "wb");
+    if (f) fclose(f);
+}
+
 static void draw_top(void)
 {
+    if (g_help) { draw_top_safety(); return; }
+    if (g_intro) { draw_top_intro(); return; }
     ui_select_top();
     ui_clear(ui_color_bg());
     ui_rect(0, 0, UI_TOP_W, 32, ui_color_primary());
@@ -314,7 +404,7 @@ static void draw_top(void)
     ui_text(312, 8, 0.4f, ui_color_primary(), wifi ? "Wi-Fi connected" : "No Wi-Fi");
 
     draw_kindle(70, 38);
-    ui_text_center(54, 96, 136, 0.5f, ui_color_ink(), "Kindle");
+    if (!g_status[0]) ui_text_center(54, 96, 136, 0.5f, ui_color_ink(), "Kindle"); /* the status takes this space */
     ui_line(150, 84, 186, 84, 3, ui_color_primary()); /* books go both ways */
     ui_line(186, 84, 180, 79, 3, ui_color_primary());
     ui_line(186, 84, 180, 89, 3, ui_color_primary());
@@ -323,9 +413,10 @@ static void draw_top(void)
     ui_line(178, 104, 184, 109, 3, ui_color_primary());
     ui_icon_wifi(173, 58, ui_color_primary());
     draw_3ds(240, 38);
-    ui_text_center(240, 120, 136, 0.5f, ui_color_ink(), "3DS");
+    if (!g_status[0]) ui_text_center(240, 120, 136, 0.5f, ui_color_ink(), "3DS");
 
-    if (g_status[0]) ui_text_center(0, UI_TOP_W, 150, 0.45f, g_status_is_error ? ui_color_danger() : ui_color_primary(), g_status);
+    if (g_status[0]) /* up to ~160 characters on two lines, between the pictures and the step cards */
+        ui_text_wrap(10, 141, 380, 0.38f, g_status_is_error ? ui_color_danger() : ui_color_primary(), g_status);
     step_card(8, 1, "Start the server on", "your Kindle", "KOReader > ZenFM");
     step_card(138, 2, "Scan or enter its", "address and token", "Turn on HTTP mode");
     step_card(268, 3, "Tap Connect", NULL, "Send, move, delete");
@@ -395,6 +486,7 @@ static void draw(void)
     ui_select_bottom();
     ui_clear(ui_color_bg());
     if (g_help) draw_bottom_help();
+    else if (g_intro) draw_bottom_intro();
     else draw_bottom_main();
     ui_frame_end();
 }
@@ -409,6 +501,12 @@ static void tap_help(int x, int y)
     else if (ui_in(x, y, 12, 200, 296, 30)) g_help = false;
 }
 
+static void tap_intro(int x, int y)
+{
+    if (ui_in(x, y, 12, 120, 296, 40)) dismiss_intro();
+    else if (ui_in(x, y, 12, 172, 296, 30)) g_help = true;
+}
+
 static void tap_main(int x, int y)
 {
     if (ui_in(x, y, 242, 22, 66, 32) || ui_in(x, y, 12, 22, 224, 32)) { action_edit_address(); return; }
@@ -418,7 +516,7 @@ static void tap_main(int x, int y)
     for (int i = 0; i < n; i++) {
         if (!ui_in(x, y, 12, ROW_Y0 + (float)i * ROW_PITCH, 296, ROW_H)) continue;
         if (!rows[i].active && bb_config_use_recent(&g_cfg, rows[i].recent_idx) == BB_OK)
-            set_status("Switched Kindle. Tap Connect.", false);
+            { set_status("Switched Kindle. Tap Connect.", false); save_if_complete(); }
         return;
     }
     if (ui_in(x, y, 12, CONNECT_Y, 296, CONNECT_H)) action_connect();
@@ -436,6 +534,9 @@ int main(void)
     bb_config_defaults(&g_cfg);
     if (load_config()) set_status("Saved settings found. Tap Connect.", false);
     pick_books_dir();
+    FILE *seen = fopen(INTRO_MARK, "rb");
+    g_intro = (seen == NULL);
+    if (seen) fclose(seen);
 
     while (aptMainLoop() && !g_quit) {
         hidScanInput();
@@ -445,10 +546,16 @@ int main(void)
             touchPosition tp;
             hidTouchRead(&tp);
             if (g_help) tap_help(tp.px, tp.py);
+            else if (g_intro) tap_intro(tp.px, tp.py);
             else tap_main(tp.px, tp.py);
         }
         if (down & KEY_SELECT) g_help = !g_help;
-        if (!g_help) {
+        if (g_help) {
+            if (down & KEY_B) g_help = false;
+        } else if (g_intro) {
+            if (down & KEY_A) dismiss_intro();
+            if (down & KEY_Y) g_help = true;
+        } else {
             if (down & KEY_A) action_connect();
             if (down & KEY_X) action_edit_address();
             if (down & KEY_Y) action_change_token();

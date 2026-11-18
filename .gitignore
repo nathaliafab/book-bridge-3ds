@@ -9,7 +9,6 @@ tests/build/
 *.3dsx
 *.cia
 *.bnr
-bookbridge.3dsx
 
 # coverage
 *.gcda

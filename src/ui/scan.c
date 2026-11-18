@@ -2,7 +2,6 @@
  *
  * QR scanning screen. The outer camera delivers 400x240 RGB565 frames; every second frame goes to
  * the decoder in src/core/qr.c. The preview is a coarse grey grid (66x40 cells), enough to aim.
- * STATUS: NOT YET COMPILED ON A 3DS.
  */
 #include "scan.h"
 
@@ -100,6 +99,8 @@ scan_result scan_qr(char *text, size_t text_size)
     scan_result res = SCAN_CANCELLED;
     bool have_frame = false;
     unsigned n = 0;
+    Handle ev = 0;
+    bool pending = false; /* a receive into frame[] is in flight */
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown();
@@ -109,21 +110,23 @@ scan_result scan_qr(char *text, size_t text_size)
             hidTouchRead(&tp);
             if (ui_in(tp.px, tp.py, 12, 196, 296, 30)) break;
         }
-        Handle ev = 0;
-        if (R_SUCCEEDED(CAMU_SetReceiving(&ev, frame, PORT_CAM1, (u32)CAM_W * CAM_H * 2, (s16)max_bytes))) {
-            bool got = R_SUCCEEDED(svcWaitSynchronization(ev, 100000000LL)); /* 100 ms */
+        if (!pending) pending = R_SUCCEEDED(CAMU_SetReceiving(&ev, frame, PORT_CAM1, (u32)CAM_W * CAM_H * 2, (s16)max_bytes));
+        if (pending && R_SUCCEEDED(svcWaitSynchronization(ev, 100000000LL))) { /* 100 ms; a timeout keeps it pending */
             svcCloseHandle(ev);
-            if (got) {
-                have_frame = true;
-                if ((n++ & 1) == 0 && bb_qr_scan_rgb565(q, frame, text, text_size)) {
-                    res = SCAN_OK;
-                    break;
-                }
+            pending = false;
+            have_frame = true;
+            if ((n++ & 1) == 0 && bb_qr_scan_rgb565(q, frame, text, text_size)) {
+                res = SCAN_OK;
+                break;
             }
         }
         draw(frame, have_frame);
     }
     camera_stop();
+    if (pending) { /* the camera must be done writing into frame[] before it is freed */
+        svcWaitSynchronization(ev, 500000000LL);
+        svcCloseHandle(ev);
+    }
     bb_qr_free(q);
     free(frame);
     return res;

@@ -19,7 +19,7 @@ INCLUDES := src/core src/platform/3ds src/ui third_party/cjson third_party/quirc
 
 APP_TITLE       := Book Bridge
 APP_DESCRIPTION := Move books between a Kindle and the 3DS
-APP_AUTHOR      := Book Bridge contributors
+APP_AUTHOR      := nathaliafab
 ICON            := meta/icon.png
 
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft

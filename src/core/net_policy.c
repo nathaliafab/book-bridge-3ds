@@ -115,8 +115,10 @@ bool bb_net_base_url_from_text(const char *text, char *out, size_t out_size)
     if (*end == ':') {
         port = 0;
         int digits = 0;
-        for (const char *q = end + 1; *q >= '0' && *q <= '9' && digits < 6; q++, digits++) port = port * 10 + (*q - '0');
-        if (digits == 0 || port < 1 || port > 65535) return false;
+        const char *q = end + 1;
+        for (; *q >= '0' && *q <= '9' && digits < 6; q++, digits++) port = port * 10 + (*q - '0');
+        if (digits == 0 || digits > 5 || port < 1 || port > 65535) return false;
+        if (*q != '\0' && *q != '/' && *q != '?' && *q != '#') return false; /* "80xyz" is not port 80 */
     }
     int n = snprintf(out, out_size, "http://%s:%ld", host, port);
     if (n < 0 || (size_t)n >= out_size) return false;

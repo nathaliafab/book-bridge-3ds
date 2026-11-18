@@ -64,26 +64,19 @@ static bool is_browse_entry(const bb_entry *e)
 void bb_library_filter_books(bb_entry_list *l) { keep_if(l, bb_entry_is_book); }
 void bb_library_filter_browse(bb_entry_list *l) { keep_if(l, is_browse_entry); }
 
-static bb_sort g_key; /* qsort has no context argument; sort is single-threaded */
-
 static int cmp_entries(const void *pa, const void *pb)
 {
     const bb_entry *a = pa, *b = pb;
     bool da = a->type == BB_ENTRY_DIR, db = b->type == BB_ENTRY_DIR;
     if (da != db) return da ? -1 : 1;
-    int r = 0;
-    if (g_key == BB_SORT_SIZE) r = (a->size < b->size) ? -1 : (a->size > b->size);
-    else if (g_key == BB_SORT_DATE) r = -strcmp(a->mtime, b->mtime); /* newest first, ISO-8601 */
-    if (r != 0) return r;
-    r = ci_cmp(a->name, b->name);
+    int r = ci_cmp(a->name, b->name);
     if (r != 0) return r;
     return strcmp(a->path, b->path); /* total order => deterministic result */
 }
 
-void bb_library_sort(bb_entry_list *l, bb_sort key)
+void bb_library_sort(bb_entry_list *l)
 {
     if (l->count < 2) return;
-    g_key = key;
     qsort(l->items, l->count, sizeof(bb_entry), cmp_entries);
 }
 

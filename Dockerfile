@@ -1,5 +1,4 @@
 # Build environment for Book Bridge 3DS: devkitARM + 3DS portlibs + makerom + bannertool.
-# UNTESTED: written without being able to run Docker. If a step fails, the error will say which.
 FROM devkitpro/devkitarm
 
 # 3DS libraries the app links against (libctru, citro2d, libcurl, mbedtls, zlib)

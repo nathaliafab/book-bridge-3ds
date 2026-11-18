@@ -47,7 +47,7 @@ AccessControlInfo:
   RunnableOnSleep         : false
   SpecialMemoryArrange    : true
   ResourceLimitCategory   : Application
-  ServiceAccessControl:       # belongs here, not in SystemControlInfo
+  ServiceAccessControl:
     - APT:U
     - cam:u         # camera (QR scan)
     - ac:u          # Wi-Fi

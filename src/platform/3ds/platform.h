@@ -26,11 +26,11 @@ void bb_platform_http_cleanup(void);
 
 /* SD-card filesystem (sdmc:/). */
 bb_fs *bb_platform_fs(void);
-bb_status bb_platform_mkdirs(const char *dir);
+bb_status bb_platform_mkdirs(const char *dir); /* like mkdir -p, under sdmc:/ only */
 
 /* Shutdown safety nets (see exit.c): call bb_exit_watchdog() right before cleanup starts. */
 void bb_exit_watchdog(void);
-void bb_exit_log(const char *msg); /* like mkdir -p, under sdmc:/ only */
+void bb_exit_log(const char *msg); /* appends one line to sdmc:/3ds/bookbridge/exit.log */
 
 /* Lists one SD folder (no recursion, skips dot files). entry.path is the full sdmc:/ path. */
 bb_status bb_platform_list_dir(const char *dir, bb_entry_list *out);

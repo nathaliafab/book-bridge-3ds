@@ -28,6 +28,12 @@ typedef enum bb_status {
 /* Short, stable, user-facing-safe description. Never contains secrets. */
 const char *bb_status_str(bb_status s);
 
+/*
+ * Longer text for the errors a beginner hits while connecting, saying what to do about them.
+ * Falls back to bb_status_str(). Never contains secrets.
+ */
+const char *bb_status_help(bb_status s);
+
 /* Maps an HTTP status code to a bb_status (2xx -> BB_OK). */
 bb_status bb_status_from_http(int http_status);
 

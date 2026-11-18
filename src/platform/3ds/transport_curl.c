@@ -140,8 +140,7 @@ static bb_http_result perform(bb_http_transport *self, const bb_http_request *re
 
     res.status = (int)code;
     res.aborted_by_callback = st.aborted;
-    res.transport_error = (rc != CURLE_OK && !st.aborted && code == 0);
-    if (rc != CURLE_OK && !st.aborted && code != 0) res.transport_error = true; /* cut mid-body */
+    res.transport_error = (rc != CURLE_OK && !st.aborted); /* includes a body cut short after the headers */
     curl_slist_free_all(hdrs);
     memset(auth, 0, sizeof auth);
     return res;
@@ -163,6 +162,5 @@ bb_http_transport *bb_platform_http(void)
 {
     g_transport.perform = perform;
     g_transport.clear_cookies = clear_cookies;
-    g_transport.impl = NULL;
     return &g_transport;
 }

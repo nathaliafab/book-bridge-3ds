@@ -10,7 +10,6 @@
 #define UI_TOP_W 400
 #define UI_TOP_H 240
 #define UI_BOT_W 320
-#define UI_BOT_H 240
 
 bool ui_init(void);
 void ui_exit(void);
@@ -68,7 +67,7 @@ u32 ui_color_muted(void);
 u32 ui_color_danger(void);
 u32 ui_color_danger_bg(void);
 u32 ui_color_warn(void);
-u32 ui_color_dark(void);    /* EPUB badge */
+u32 ui_color_dark(void);    /* format badges, active filter chip */
 u32 ui_color_disabled(void);
 u32 ui_color_card(void);    /* white */
 

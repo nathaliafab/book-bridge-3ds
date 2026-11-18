@@ -28,7 +28,8 @@
 #include "url.h"
 #include "zenfm_api.h"
 
-/* ---- bottom-screen layout (320x240); the same numbers drive drawing and touch hit-tests ---- */
+/* ---- bottom-screen layout (320x240). Button rectangles are written out in draw_* and again in tap_*:
+ *      change both together. ---- */
 #define ROWS 5
 #define ROW_PITCH 30
 #define ROW_H 27
@@ -906,7 +907,7 @@ static void load_kindle(void)
         return;
     }
     bb_library_filter_browse(&g.kl);
-    bb_library_sort(&g.kl, BB_SORT_NAME);
+    bb_library_sort(&g.kl);
     if (g.kl.truncated) set_fail("Kindle list cut short: too many items.");
 }
 
@@ -918,8 +919,9 @@ static void load_local(void)
         bb_entry_list_free(&g.ll); /* folder missing: created on the first download */
         return;
     }
+    if (g.ll.truncated) set_fail("Too many files in the 3DS folder: some books are not listed.");
     bb_library_filter_books(&g.ll);
-    bb_library_sort(&g.ll, BB_SORT_NAME);
+    bb_library_sort(&g.ll);
 }
 
 static void refresh(bool kindle, bool local)
@@ -1116,16 +1118,17 @@ static job *queued_job(const char *src)
     return NULL;
 }
 
-static void queue_add(const book *b, bool move)
+/* False when the job could not be queued (the reason is in the status line). */
+static bool queue_add(const book *b, bool move)
 {
-    if (b->on_k == b->on_l) { set_fail("It is already on both devices."); return; }
+    if (b->on_k == b->on_l) { set_fail("It is already on both devices."); return false; }
     bool to_kindle = b->on_l;
     job *old = queued_job(to_kindle ? b->lpath : b->kpath);
     if (old) { /* already queued: a Move upgrades a plain copy, it is never silently dropped */
         if (move) old->move = true;
-        return;
+        return true;
     }
-    if (g.nq == MAX_JOBS) { set_fail("The queue is full. Start it first."); return; }
+    if (g.nq == MAX_JOBS) { set_fail("The queue is full. Start it first."); return false; }
     job *j = &g.q[g.nq++];
     memset(j, 0, sizeof *j);
     j->b = *b;
@@ -1133,6 +1136,7 @@ static void queue_add(const book *b, bool move)
     j->move = move;
     j->st = J_QUEUED;
     snprintf(j->dest, sizeof j->dest, "%s", g.kdir); /* uploads go where the user was looking */
+    return true;
 }
 
 static void queue_remove_queued(const char *src)
@@ -1162,6 +1166,11 @@ static bool queue_run(void)
         run_job(&g.q[i]);
     }
     g.running = false;
+    if (!aptMainLoop()) { /* HOME / close was requested: no more network calls, no results screen */
+        g.nq = 0;
+        g.active = 0;
+        return true;
+    }
     g.active = g.nq - 1;
     int ok = 0;
     for (int i = 0; i < g.nq; i++)
@@ -1308,8 +1317,7 @@ static void confirm_dialog(bool *quit)
     if (k == DLG_DELETE) {
         run_delete();
     } else {
-        queue_add(&g.dbook, true);
-        *quit = queue_run();
+        if (queue_add(&g.dbook, true)) *quit = queue_run();
     }
 }
 

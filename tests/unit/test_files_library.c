@@ -169,14 +169,9 @@ static void test_listing_and_library(void)
     bb_library_filter_browse(&l);
     CHECK_INT(l.count, 4); /* the two .sdr folders are gone */
     for (size_t i = 0; i < l.count; i++) CHECK(!bb_name_is_sdr(l.items[i].name));
-    bb_library_sort(&l, BB_SORT_NAME);
+    bb_library_sort(&l);
     CHECK_STR(l.items[0].name, "Alice\xE2\x80\x99s Adventures in Wonderland -- Lewis Carroll [Illustrated].epub");
     CHECK_STR(l.items[1].name, "Dom Casmurro -- Machado de Assis -- 1899.epub");
-    bb_library_sort(&l, BB_SORT_SIZE);
-    CHECK_STR(l.items[0].name, "Alice\xE2\x80\x99s Adventures in Wonderland -- Lewis Carroll [Illustrated].epub");
-    CHECK_INT(l.items[3].size, 8754649);
-    bb_library_sort(&l, BB_SORT_DATE); /* newest first */
-    CHECK_STR(l.items[0].name, "Alice\xE2\x80\x99s Adventures in Wonderland -- Lewis Carroll [Illustrated].epub");
     bb_entry_list_free(&l);
 
     bb_entry_list s = load("search_result.json");

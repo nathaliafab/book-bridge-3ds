@@ -304,7 +304,9 @@ static void test_recent(void)
     bb_config bad = c;
     strcpy(bad.recent[0].base_url, "http://8.8.8.8:54321");
     CHECK_INT(bb_config_serialize(&bad, json, sizeof json), BB_OK);
-    CHECK_INT(bb_config_parse(json, strlen(json), false, &back), BB_ERR_POLICY);
+    CHECK_INT(bb_config_parse(json, strlen(json), false, &back), BB_OK); /* the bad entry is dropped ... */
+    CHECK_INT(back.n_recent, 0);                                         /* ... and the active Kindle still loads */
+    CHECK_STR(back.base_url, c.base_url);
 }
 
 int main(void)

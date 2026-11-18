@@ -41,7 +41,7 @@ static bool saved_is_valid(const char *url, const char *token, bool allow_loopba
 
 void bb_config_stash_active(bb_config *c)
 {
-    if (!saved_is_valid(c->base_url, c->token, true)) { /* nothing worth keeping */
+    if (!saved_is_valid(c->base_url, c->token, false)) { /* nothing worth keeping */
         c->name[0] = c->base_url[0] = c->token[0] = '\0';
         return;
     }
@@ -74,6 +74,7 @@ bb_status bb_config_use_recent(bb_config *c, int i)
     } else { /* nothing to swap in: just drop the entry */
         memmove(&c->recent[i], &c->recent[i + 1], (size_t)(c->n_recent - i - 1) * sizeof c->recent[0]);
         c->n_recent--;
+        bb_secure_zero(&c->recent[c->n_recent], sizeof c->recent[0]); /* the old copy of the token */
     }
     bb_secure_zero(&tmp, sizeof tmp);
     return BB_OK;
@@ -120,7 +121,11 @@ bb_status bb_config_parse(const char *json, size_t len, bool allow_loopback, bb_
             ok = cJSON_IsObject(it) && copy_field(it, "base_url", sv->base_url, sizeof sv->base_url) &&
                  copy_field(it, "token", sv->token, sizeof sv->token);
             if (ok && cJSON_GetObjectItemCaseSensitive(it, "name")) ok = copy_field(it, "name", sv->name, sizeof sv->name);
-            if (ok && !saved_is_valid(sv->base_url, sv->token, allow_loopback)) r = BB_ERR_POLICY;
+            if (!ok) break;
+            if (!saved_is_valid(sv->base_url, sv->token, allow_loopback)) { /* drop it: one bad entry must not lock the user out */
+                bb_secure_zero(sv, sizeof *sv);
+                continue;
+            }
             c.n_recent++;
         }
     }

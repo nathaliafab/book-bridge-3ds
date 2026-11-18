@@ -130,7 +130,7 @@ static void test_network_failures(void)
     bb_entry_list_free(&l);
 }
 
-static void test_health_usage_search(void)
+static void test_health_usage(void)
 {
     fake_http fh;
     fake_init(&fh, h_canned);
@@ -152,23 +152,6 @@ static void test_health_usage_search(void)
     CHECK_INT(bb_api_usage(&api, &used, &total), BB_OK);
     CHECK_INT(used, 273022976);
     CHECK_STR(fh.bearer, TOKEN);
-    free(j);
-
-    j = read_fixture("search_result.json", &len);
-    g_body = j;
-    bb_entry_list l;
-    bb_entry_list_init(&l);
-    CHECK_INT(bb_api_search(&api, "/documents", ".epub", 250, &l), BB_OK);
-    CHECK_STR(fh.url, BASE "/api/v1/search?path=/documents&q=.epub&limit=250");
-    bb_library_filter_books(&l);
-    CHECK_INT(l.count, 3);
-    bb_entry_list_free(&l);
-
-    bb_entry_list_init(&l);
-    CHECK_INT(bb_api_search(&api, "/", "a b&c=d", 5000, &l), BB_OK);
-    CHECK_STR(fh.url, BASE "/api/v1/search?path=/&q=a%20b%26c%3Dd&limit=1000");
-    CHECK_INT(bb_api_search(&api, "/", "", 10, &l), BB_ERR_INVALID_ARG);
-    bb_entry_list_free(&l);
     free(j);
 }
 
@@ -506,6 +489,7 @@ static void test_transfer_integrity(void)
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN - 100, DIR, "Book.epub",
                                    NULL, NULL, out, sizeof out), BB_ERR_INTEGRITY);
     CHECK(!mem_find(&w.mfs, DIR "/Book.epub"));
+    CHECK(!mem_find(&w.mfs, DIR "/Book.epub.part")); /* stopped at the declared size, nothing kept */
     mem_free_all(&w.mfs);
 }
 
@@ -587,7 +571,7 @@ int main(void)
     RUN(test_init);
     RUN(test_list_and_errors);
     RUN(test_network_failures);
-    RUN(test_health_usage_search);
+    RUN(test_health_usage);
     RUN(test_upload_delete);
     RUN(test_pair);
     RUN(test_transfer_ok);

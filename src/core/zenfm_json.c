@@ -141,6 +141,7 @@ bb_status bb_json_parse_csrf(const char *json, size_t len, char *csrf, size_t cs
     const char *v = get_str(root, "csrfToken");
     bb_status r = BB_ERR_PARSE;
     if (v && bb_token_is_valid(v)) r = copy_str(v, csrf, csrf_size);
+    if (v) bb_secure_zero((void *)v, strlen(v)); /* cJSON owns this heap string */
     cJSON_Delete(root);
     return r;
 }
@@ -152,6 +153,7 @@ bb_status bb_json_parse_token(const char *json, size_t len, char *token, size_t 
     const char *v = get_str(root, "token");
     bb_status r = BB_ERR_PARSE;
     if (v && bb_token_is_valid(v)) r = copy_str(v, token, token_size);
+    if (v) bb_secure_zero((void *)v, strlen(v)); /* the new token must not linger in freed heap */
     cJSON_Delete(root);
     return r;
 }
@@ -186,9 +188,9 @@ static bb_status build_object1(const char *key, const char *value, char *out, si
 {
     char esc[2048];
     bb_status r = bb_json_escape(value, esc, sizeof esc);
+    int n = (r == BB_OK) ? snprintf(out, out_size, "{\"%s\":\"%s\"}", key, esc) : -1;
+    bb_secure_zero(esc, sizeof esc); /* on every path: it may hold part of the password */
     if (r != BB_OK) return r;
-    int n = snprintf(out, out_size, "{\"%s\":\"%s\"}", key, esc);
-    bb_secure_zero(esc, sizeof esc);
     return (n > 0 && (size_t)n < out_size) ? BB_OK : BB_ERR_TOO_BIG;
 }
 

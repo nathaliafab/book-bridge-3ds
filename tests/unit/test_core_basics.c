@@ -15,6 +15,7 @@ static void test_status(void)
     CHECK_INT(bb_status_from_http(204), BB_OK);
     CHECK_INT(bb_status_from_http(401), BB_ERR_UNAUTHORIZED);
     CHECK_INT(bb_status_from_http(409), BB_ERR_CONFLICT);
+    CHECK_INT(bb_status_from_http(412), BB_ERR_CONFLICT); /* upload refused: file exists */
     CHECK_INT(bb_status_from_http(413), BB_ERR_REMOTE_TOO_LARGE);
     CHECK_INT(bb_status_from_http(500), BB_ERR_SERVER);
     CHECK_INT(bb_status_from_http(307), BB_ERR_REDIRECT); /* ZenFM redirects HTTP to HTTPS by default */
@@ -25,6 +26,10 @@ static void test_status(void)
     for (int i = 0; i <= BB_ERR_REDIRECT; i++) /* every code has a message */
         CHECK(strcmp(bb_status_str((bb_status)i), "unknown error") != 0);
     CHECK_STR(bb_status_str((bb_status)999), "unknown error");
+    CHECK(strstr(bb_status_help(BB_ERR_NETWORK), "same Wi-Fi") != NULL);
+    CHECK(strstr(bb_status_help(BB_ERR_UNAUTHORIZED), "ZenFM > Settings") != NULL);
+    CHECK(strstr(bb_status_help(BB_ERR_REDIRECT), "plain HTTP") != NULL);
+    CHECK_STR(bb_status_help(BB_ERR_IO), bb_status_str(BB_ERR_IO)); /* everything else falls back */
     CHECK_INT(bb_status_from_http(416), BB_ERR_SERVER);
     CHECK_INT(bb_status_from_http(403), BB_ERR_FORBIDDEN);
     CHECK_INT(bb_status_from_http(404), BB_ERR_NOT_FOUND);
@@ -157,6 +162,8 @@ static void test_net_policy(void)
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:0", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:99999", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text("http://10.0.0.5:0000801", u, sizeof u));  /* not silently port 80 */
+    CHECK(!bb_net_base_url_from_text("http://10.0.0.5:80xyz", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://010.0.0.5", u, sizeof u));          /* leading zero */
     CHECK(!bb_net_base_url_from_text("", u, sizeof u));
     CHECK(!bb_net_base_url_from_text(NULL, u, sizeof u));
