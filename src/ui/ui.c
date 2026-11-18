@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: LicenseRef-TBD */
+#include "ui.h"
+
+#include <citro2d.h>
+#include <string.h>
+
+static C3D_RenderTarget *g_top, *g_bottom, *g_current;
+static C2D_TextBuf g_buf;
+
+/*
+ * Every shape and text gets a slightly larger z than the previous one, so what is drawn later is
+ * always on top regardless of the depth function citro2d uses.
+ */
+static float g_z;
+static float nz(void)
+{
+    g_z += 0.0002f;
+    return g_z;
+}
+
+bool ui_init(void)
+{
+    gfxInitDefault();
+    if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE)) return false;
+    if (!C2D_Init(C2D_DEFAULT_MAX_OBJECTS)) return false;
+    C2D_Prepare();
+    g_top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+    g_bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    g_buf = C2D_TextBufNew(16384);
+    return g_top && g_bottom && g_buf;
+}
+
+void ui_exit(void)
+{
+    if (g_buf) C2D_TextBufDelete(g_buf);
+    C2D_Fini();
+    C3D_Fini();
+    gfxExit();
+}
+
+void ui_frame_begin(void)
+{
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+    C2D_TextBufClear(g_buf);
+    g_z = 0.05f;
+}
+
+void ui_frame_end(void) { C3D_FrameEnd(0); }
+
+void ui_select_top(void) { g_current = g_top; }
+void ui_select_bottom(void) { g_current = g_bottom; }
+
+void ui_clear(u32 rgba)
+{
+    C2D_TargetClear(g_current, rgba);
+    C2D_SceneBegin(g_current);
+}
+
+/* ---- shapes ---- */
+
+void ui_rect(float x, float y, float w, float h, u32 rgba)
+{
+    C2D_DrawRectSolid(x, y, nz(), w, h, rgba);
+}
+
+void ui_circle(float cx, float cy, float r, u32 rgba)
+{
+    C2D_DrawCircleSolid(cx, cy, nz(), r, rgba);
+}
+
+void ui_line(float x0, float y0, float x1, float y1, float thickness, u32 rgba)
+{
+    C2D_DrawLine(x0, y0, rgba, x1, y1, rgba, thickness, nz());
+}
+
+void ui_round_rect(float x, float y, float w, float h, float r, u32 rgba)
+{
+    if (r * 2 > h) r = h / 2;
+    if (r * 2 > w) r = w / 2;
+    ui_rect(x + r, y, w - 2 * r, h, rgba);
+    ui_rect(x, y + r, w, h - 2 * r, rgba);
+    ui_circle(x + r, y + r, r, rgba);
+    ui_circle(x + w - r, y + r, r, rgba);
+    ui_circle(x + r, y + h - r, r, rgba);
+    ui_circle(x + w - r, y + h - r, r, rgba);
+}
+
+void ui_card(float x, float y, float w, float h, u32 fill, u32 line)
+{
+    ui_round_rect(x, y, w, h, 7.0f, line);
+    ui_round_rect(x + 2, y + 2, w - 4, h - 4, 5.0f, fill);
+}
+
+void ui_button(float x, float y, float w, float h, const char *label, float scale, ui_btn style)
+{
+    u32 fill = ui_color_card(), line = 0, ink = ui_color_ink();
+    bool outlined = false;
+    switch (style) {
+    case UI_BTN_PRIMARY: fill = ui_color_primary(); ink = ui_color_card(); break;
+    case UI_BTN_DANGER:  fill = ui_color_danger(); ink = ui_color_card(); break;
+    case UI_BTN_OUTLINE: outlined = true; line = ui_color_muted(); break;
+    case UI_BTN_DANGER_OUTLINE: outlined = true; line = ui_color_danger(); ink = ui_color_danger(); break;
+    case UI_BTN_OFF: fill = ui_color_disabled(); ink = ui_color_muted(); break;
+    }
+    ui_round_rect(x, y, w, h, h / 2, outlined ? line : fill);
+    if (outlined) ui_round_rect(x + 2, y + 2, w - 4, h - 4, h / 2 - 2, fill);
+    ui_text_center(x, w, y + h / 2 - 8 * scale / 0.5f, scale, ink, label);
+}
+
+/* ---- text ---- */
+
+void ui_text(float x, float y, float scale, u32 rgba, const char *text)
+{
+    C2D_Text t;
+    C2D_TextParse(&t, g_buf, text); /* g_buf is cleared every frame; the text is copied */
+    C2D_TextOptimize(&t);
+    C2D_DrawText(&t, C2D_WithColor, x, y, nz(), scale, scale, rgba);
+}
+
+float ui_text_width(float scale, const char *text)
+{
+    C2D_Text t;
+    float w = 0, h = 0;
+    C2D_TextParse(&t, g_buf, text);
+    C2D_TextGetDimensions(&t, scale, scale, &w, &h);
+    return w;
+}
+
+void ui_text_center(float x, float w, float y, float scale, u32 rgba, const char *text)
+{
+    float tw = ui_text_width(scale, text);
+    ui_text(x + (w > tw ? (w - tw) / 2 : 0), y, scale, rgba, text);
+}
+
+void ui_text_right(float right_x, float y, float scale, u32 rgba, const char *text)
+{
+    ui_text(right_x - ui_text_width(scale, text), y, scale, rgba, text);
+}
+
+void ui_text_wrap(float x, float y, float wrap_w, float scale, u32 rgba, const char *text)
+{
+    C2D_Text t;
+    C2D_TextParse(&t, g_buf, text);
+    C2D_TextOptimize(&t);
+    C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, x, y, nz(), scale, scale, rgba, wrap_w);
+}
+
+/* ---- icons ---- */
+
+void ui_icon_check(float cx, float cy, float s, u32 rgba)
+{
+    ui_line(cx - s, cy, cx - s / 3, cy + s * 0.7f, 2.0f, rgba);
+    ui_line(cx - s / 3, cy + s * 0.7f, cx + s, cy - s * 0.7f, 2.0f, rgba);
+}
+
+void ui_icon_cross(float cx, float cy, float s, u32 rgba)
+{
+    ui_line(cx - s, cy - s, cx + s, cy + s, 2.0f, rgba);
+    ui_line(cx - s, cy + s, cx + s, cy - s, 2.0f, rgba);
+}
+
+void ui_icon_arrow(float cx, float cy, float s, bool down, u32 rgba)
+{
+    float d = down ? 1.0f : -1.0f;
+    ui_line(cx, cy - s * d, cx, cy + s * d, 2.0f, rgba);
+    ui_line(cx, cy + s * d, cx - s * 0.7f, cy + s * 0.2f * d, 2.0f, rgba);
+    ui_line(cx, cy + s * d, cx + s * 0.7f, cy + s * 0.2f * d, 2.0f, rgba);
+}
+
+void ui_icon_clock(float cx, float cy, float s, u32 rgba)
+{
+    ui_circle(cx, cy, s, rgba);
+    ui_circle(cx, cy, s - 2, ui_color_card());
+    ui_line(cx, cy, cx, cy - s * 0.6f, 1.5f, rgba);
+    ui_line(cx, cy, cx + s * 0.5f, cy, 1.5f, rgba);
+}
+
+void ui_icon_wifi(float x, float y, u32 rgba)
+{
+    ui_rect(x, y + 6, 3, 4, rgba);
+    ui_rect(x + 5, y + 3, 3, 7, rgba);
+    ui_rect(x + 10, y, 3, 10, rgba);
+}
+
+/* ---- palette ---- */
+
+u32 ui_rgb(unsigned r, unsigned g, unsigned b) { return C2D_Color32(r, g, b, 0xFF); }
+u32 ui_color_bg(void)       { return C2D_Color32(0xF2, 0xFB, 0xF7, 0xFF); }
+u32 ui_color_primary(void)  { return C2D_Color32(0x0F, 0x7F, 0x6B, 0xFF); }
+u32 ui_color_tint(void)     { return C2D_Color32(0xD7, 0xF2, 0xE8, 0xFF); }
+u32 ui_color_line(void)     { return C2D_Color32(0xBF, 0xE6, 0xD8, 0xFF); }
+u32 ui_color_ink(void)      { return C2D_Color32(0x1E, 0x2B, 0x28, 0xFF); }
+u32 ui_color_muted(void)    { return C2D_Color32(0x5B, 0x6F, 0x69, 0xFF); }
+u32 ui_color_danger(void)   { return C2D_Color32(0xA8, 0x32, 0x2D, 0xFF); }
+u32 ui_color_danger_bg(void){ return C2D_Color32(0xFD, 0xEC, 0xEA, 0xFF); }
+u32 ui_color_warn(void)     { return C2D_Color32(0xB2, 0x6A, 0x00, 0xFF); }
+u32 ui_color_dark(void)     { return C2D_Color32(0x20, 0x30, 0x2C, 0xFF); }
+u32 ui_color_disabled(void) { return C2D_Color32(0xC9, 0xD6, 0xD1, 0xFF); }
+u32 ui_color_card(void)     { return C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF); }

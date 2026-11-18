@@ -1,0 +1,66 @@
+# CIA descriptor for makerom. NOT VERIFIED on hardware: adapted from the usual homebrew template.
+# If the CIA installs but closes immediately, the usual causes are a service missing from
+# ServiceAccessControl or a UniqueId that collides with another installed title.
+BasicInfo:
+  Title                   : BookBridge
+  CompanyCode             : "00"
+  ProductCode             : CTR-P-BKBR
+  ContentType             : Application
+  Logo                    : None
+
+TitleInfo:
+  UniqueId                : 0xBB001      # change it if it collides with another installed homebrew
+  Category                : Application
+
+Option:
+  UseOnSD                 : true
+  FreeProductCode         : true
+  MediaFootPadding        : false
+  EnableCrypt             : false
+  EnableCompress          : true
+
+AccessControlInfo:
+  CoreVersion             : 2
+  DescVersion             : 2
+  ReleaseKernelMajor      : "02"
+  ReleaseKernelMinor      : "33"
+  UseExtSaveData          : false
+  FileSystemAccess:
+    - DirectSdmc          # read/write the SD card (sdmc:/3ds/...)
+  IdealProcessor          : 0
+  AffinityMask            : 1
+  Priority                : 16
+  MaxCpu                  : 0x9E
+  MemoryType              : Application
+  SystemMode              : 64MB
+  CpuSpeed                : 804MHz
+  EnableL2Cache           : true
+  CanAccessCore2          : true
+  HandleTableSize         : 0x200
+  DisableDebug            : false
+  EnableForceDebug        : false
+  CanWriteSharedPage      : true
+  CanUsePrivilegedPriority: false
+  CanUseNonAlphabetAndNumber: true
+  PermitMainFunctionArgument: true
+  CanShareDeviceMemory    : true
+  RunnableOnSleep         : false
+  SpecialMemoryArrange    : true
+  ResourceLimitCategory   : Application
+  ServiceAccessControl:       # belongs here, not in SystemControlInfo
+    - APT:U
+    - ac:u          # Wi-Fi
+    - cfg:u
+    - fs:USER
+    - gsp::Gpu
+    - hid:USER
+    - ndm:u
+    - ptm:u
+    - soc:U         # sockets (libcurl)
+    - ssl:C
+    - y2r:u
+
+SystemControlInfo:
+  SaveDataSize            : 0KB
+  RemasterVersion         : 0
+  StackSize               : 0x40000

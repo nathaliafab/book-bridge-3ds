@@ -1,0 +1,33 @@
+# build output
+build/
+tests/build/
+*.o
+*.d
+*.elf
+*.map
+*.smdh
+*.3dsx
+*.cia
+*.bnr
+bookbridge.3dsx
+
+# coverage
+*.gcda
+*.gcno
+*.gcov
+
+# SECRETS - never commit these
+config.json
+!tests/fixtures/*.json
+*.token
+*.pat
+.env
+.env.*
+log.txt
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+__pycache__/

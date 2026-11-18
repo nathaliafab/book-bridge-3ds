@@ -1,0 +1,68 @@
+#---------------------------------------------------------------------------------
+# Book Bridge 3DS
+#   make        builds bookbridge.3dsx   (Homebrew Launcher)
+#   make cia    builds bookbridge.cia    (installable; needs makerom and bannertool on PATH)
+#   make clean
+# PC tests (no devkitPro needed):  make -C tests test
+# STATUS: the 3DS half has NOT been compiled or tested on hardware yet.
+#---------------------------------------------------------------------------------
+.SUFFIXES:
+ifeq ($(strip $(DEVKITARM)),)
+$(error Set DEVKITARM, e.g. export DEVKITARM=/opt/devkitpro/devkitARM)
+endif
+TOPDIR ?= $(CURDIR)
+include $(DEVKITARM)/3ds_rules
+
+TARGET   := bookbridge
+BUILD    := build
+SOURCES  := src src/core src/platform/3ds src/ui third_party/cjson
+INCLUDES := src/core src/platform/3ds src/ui third_party/cjson
+
+APP_TITLE       := Book Bridge
+APP_DESCRIPTION := Move books between a Kindle and the 3DS
+APP_AUTHOR      := Book Bridge contributors
+ICON            := meta/icon.png
+
+ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+CFLAGS   := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -std=gnu11 \
+            -DCJSON_NESTING_LIMIT=32 -D__3DS__ $(INCLUDE)
+ASFLAGS  := -g $(ARCH)
+LDFLAGS   = -specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+# order matters: curl before mbedtls, libctru last
+LIBS     := -lcitro2d -lcitro3d -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lctru -lm
+LIBDIRS  := $(PORTLIBS) $(CTRULIB)
+
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+export OUTPUT  := $(CURDIR)/$(TARGET)
+export TOPDIR  := $(CURDIR)
+export VPATH   := $(foreach d,$(SOURCES),$(CURDIR)/$(d))
+export DEPSDIR := $(CURDIR)/$(BUILD)
+export LD      := $(CC)
+export OFILES  := $(patsubst %.c,%.o,$(foreach d,$(SOURCES),$(notdir $(wildcard $(d)/*.c))))
+export INCLUDE := $(foreach d,$(INCLUDES),-I$(CURDIR)/$(d)) $(foreach d,$(LIBDIRS),-I$(d)/include) -I$(CURDIR)/$(BUILD)
+export LIBPATHS := $(foreach d,$(LIBDIRS),-L$(d)/lib)
+export APP_ICON := $(TOPDIR)/$(ICON)
+export _3DSXDEPS := $(OUTPUT).smdh
+export _3DSXFLAGS += --smdh=$(OUTPUT).smdh
+
+.PHONY: all cia clean
+all: $(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+$(BUILD):
+	@mkdir -p $@
+
+# CIA = the same .elf + icon + banner + descriptor meta/app.rsf
+cia: all
+	bannertool makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr
+	makerom -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(TARGET).smdh \
+	        -banner $(BUILD)/banner.bnr -exefslogo -target t
+
+clean:
+	rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).cia $(TARGET).smdh $(TARGET).elf
+else
+$(OUTPUT).3dsx : $(OUTPUT).elf $(_3DSXDEPS)
+$(OUTPUT).elf  : $(OFILES)
+$(OUTPUT).smdh : $(APP_ICON) $(TOPDIR)/Makefile
+	@smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" $(APP_ICON) $@
+-include $(OFILES:.o=.d)
+endif

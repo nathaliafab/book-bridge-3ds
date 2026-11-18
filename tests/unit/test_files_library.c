@@ -1,0 +1,272 @@
+/* Tests: filename sanitising, entry list, library filtering/sorting, JSON listing. */
+#include "minitest.h"
+
+#include "entry.h"
+#include "filename.h"
+#include "library.h"
+#include "zenfm_json.h"
+
+static void san(const char *in, const char *expect)
+{
+    char out[BB_FILENAME_MAX_DEFAULT + 1];
+    bb_status r = bb_filename_sanitize(in, BB_FILENAME_MAX_DEFAULT, out, sizeof out);
+    if (expect) {
+        CHECK_INT(r, BB_OK);
+        CHECK_STR(out, expect);
+    } else {
+        CHECK(r != BB_OK);
+    }
+}
+
+static void test_sanitize(void)
+{
+    san("Frankenstein - Mary Shelley.epub", "Frankenstein - Mary Shelley.epub");
+    san("a/b\\c.epub", "c.epub");
+    san("../../etc/passwd.epub", "passwd.epub");
+    san("bad:name?.epub", "bad_name_.epub");
+    san("x\ty\x01z.epub", "x_y_z.epub");
+    san("  spaced.epub. ", "spaced.epub");
+    san("CON.epub", "_CON.epub");
+    san("com1.pdf", "_com1.pdf");
+    san("Console.epub", "Console.epub");
+    san("..", NULL);
+    san("...", NULL);
+    san("", NULL);
+    san("   ", NULL);
+    san("caf\xC3.epub", "caf_.epub");                 /* truncated UTF-8 */
+    san("a\xC0\x80.epub", "a__.epub");                 /* overlong */
+    san("a\xED\xA0\x80.epub", "a___.epub");            /* surrogate */
+    san("M\xC3\xA1 \xE2\x80\x99s.epub", "M\xC3\xA1 \xE2\x80\x99s.epub");
+    san("Jos\xC3\xA9 [x] -- 1899.epub", "Jos\xC3\xA9 [x] -- 1899.epub");
+
+    char out[BB_FILENAME_MAX_DEFAULT + 1];
+    CHECK_INT(bb_filename_sanitize(NULL, 96, out, sizeof out), BB_ERR_INVALID_ARG);
+    CHECK_INT(bb_filename_sanitize("a.epub", 96, out, 50), BB_ERR_INVALID_ARG); /* out too small */
+    CHECK_INT(bb_filename_sanitize("a.epub", 4, out, sizeof out), BB_ERR_INVALID_ARG);
+}
+
+static void test_truncate(void)
+{
+    char in[300], out[BB_FILENAME_MAX_DEFAULT + 1];
+    memset(in, 'a', 200);
+    strcpy(in + 200, ".epub");
+    CHECK_INT(bb_filename_sanitize(in, BB_FILENAME_MAX_DEFAULT, out, sizeof out), BB_OK);
+    CHECK_INT(strlen(out), BB_FILENAME_MAX_DEFAULT);
+    CHECK(strcmp(out + strlen(out) - 5, ".epub") == 0);
+
+    /* 2-byte characters must never be cut in half */
+    size_t n = 0;
+    for (int i = 0; i < 100; i++) { in[n++] = (char)0xC3; in[n++] = (char)0xA1; }
+    strcpy(in + n, ".epub");
+    for (size_t max = 20; max < 40; max++) {
+        char o2[64];
+        CHECK_INT(bb_filename_sanitize(in, max, o2, sizeof o2), BB_OK);
+        size_t len = strlen(o2);
+        CHECK(len <= max);
+        CHECK(strcmp(o2 + len - 5, ".epub") == 0);
+        size_t stem = len - 5;
+        CHECK_INT(stem % 2, 0);
+        for (size_t i = 0; i < stem; i += 2)
+            CHECK((unsigned char)o2[i] == 0xC3 && (unsigned char)o2[i + 1] == 0xA1);
+    }
+
+    /* the real-world kind of name: very long, with a short extension at the end */
+    const char *real = "Pride and Prejudice (Annotated Edition) -- [author not identified], "
+                       "Jane Austen -- 1813 -- Example Publisher -- 9780000000000 -- "
+                       "c34333e224a897860ccbc6f1e1dd81f4 -- Example Library\xE2\x80\x99s Archive.epub";
+    CHECK_INT(bb_filename_sanitize(real, BB_FILENAME_MAX_DEFAULT, out, sizeof out), BB_OK);
+    CHECK(strlen(out) <= BB_FILENAME_MAX_DEFAULT);
+    CHECK(bb_filename_ext_allowed(out));
+    CHECK(strncmp(out, "Pride an", 8) == 0);
+
+    /* no extension at all: still truncated safely */
+    memset(in, 'b', 200);
+    in[200] = '\0';
+    CHECK_INT(bb_filename_sanitize(in, 32, out, sizeof out), BB_OK);
+    CHECK_INT(strlen(out), 32);
+}
+
+static void test_ext(void)
+{
+    CHECK(bb_filename_ext_allowed("x.epub"));
+    CHECK(bb_filename_ext_allowed("x.EPUB"));
+    CHECK(bb_filename_ext_allowed("x.Pdf"));
+    CHECK(bb_filename_ext_allowed("x.mobi"));
+    CHECK(!bb_filename_ext_allowed("x.txt"));
+    CHECK(!bb_filename_ext_allowed("x.epub.exe"));
+    CHECK(!bb_filename_ext_allowed("x.epub.part"));
+    CHECK(!bb_filename_ext_allowed(".epub"));
+    CHECK(!bb_filename_ext_allowed("epub"));
+    CHECK(!bb_filename_ext_allowed(""));
+    CHECK(!bb_filename_ext_allowed(NULL));
+}
+
+typedef struct taken { const char *names[4]; size_t n; bool all; } taken;
+
+static bool is_taken(const char *name, void *ctx)
+{
+    taken *t = ctx;
+    if (t->all) return true;
+    for (size_t i = 0; i < t->n; i++)
+        if (strcmp(t->names[i], name) == 0) return true;
+    return false;
+}
+
+static void test_unique(void)
+{
+    char name[200];
+    taken t = {{"a.epub", "a (1).epub"}, 2, false};
+    strcpy(name, "a.epub");
+    CHECK_INT(bb_filename_make_unique(name, sizeof name, 96, is_taken, &t), BB_OK);
+    CHECK_STR(name, "a (2).epub");
+
+    taken none = {{0}, 0, false};
+    strcpy(name, "b.epub");
+    CHECK_INT(bb_filename_make_unique(name, sizeof name, 96, is_taken, &none), BB_OK);
+    CHECK_STR(name, "b.epub");
+
+    taken all = {{0}, 0, true};
+    strcpy(name, "c.epub");
+    CHECK_INT(bb_filename_make_unique(name, sizeof name, 96, is_taken, &all), BB_ERR_CONFLICT);
+
+    /* stays within the limit even when the stem is already at the limit */
+    char longn[97];
+    memset(longn, 'x', 91);
+    strcpy(longn + 91, ".epub");
+    taken one = {{0}, 1, false};
+    one.names[0] = longn;
+    char copy[200];
+    strcpy(copy, longn);
+    CHECK_INT(bb_filename_make_unique(copy, sizeof copy, 96, is_taken, &one), BB_OK);
+    CHECK(strlen(copy) <= 96);
+    CHECK(strstr(copy, " (1).epub") != NULL);
+}
+
+static bb_entry_list load(const char *fixture)
+{
+    size_t len;
+    char *json = read_fixture(fixture, &len);
+    bb_entry_list l;
+    bb_entry_list_init(&l);
+    CHECK_INT(bb_json_parse_listing(json, len, &l), BB_OK);
+    free(json);
+    return l;
+}
+
+static void test_listing_and_library(void)
+{
+    bb_entry_list l = load("files_listing.json");
+    CHECK_INT(l.count, 6);
+    CHECK_INT(l.skipped, 0);
+    CHECK(!l.truncated);
+    CHECK_INT(l.items[2].size, 355290);
+    CHECK_STR(l.items[2].name, "Frankenstein - Mary Shelley.epub");
+    CHECK_STR(l.items[2].path, "/documents/Downloads/books/Frankenstein - Mary Shelley.epub");
+    CHECK_INT(l.items[0].type, BB_ENTRY_DIR);
+    CHECK(bb_name_is_sdr(l.items[0].name));
+    CHECK(strstr(l.items[3].name, "\xE2\x80\x99") != NULL); /* curly apostrophe survived */
+
+    bb_library_filter_browse(&l);
+    CHECK_INT(l.count, 4); /* the two .sdr folders are gone */
+    for (size_t i = 0; i < l.count; i++) CHECK(!bb_name_is_sdr(l.items[i].name));
+    bb_library_sort(&l, BB_SORT_NAME);
+    CHECK_STR(l.items[0].name, "Alice\xE2\x80\x99s Adventures in Wonderland -- Lewis Carroll [Illustrated].epub");
+    CHECK_STR(l.items[1].name, "Dom Casmurro -- Machado de Assis -- 1899.epub");
+    bb_library_sort(&l, BB_SORT_SIZE);
+    CHECK_STR(l.items[0].name, "Alice\xE2\x80\x99s Adventures in Wonderland -- Lewis Carroll [Illustrated].epub");
+    CHECK_INT(l.items[3].size, 8754649);
+    bb_library_sort(&l, BB_SORT_DATE); /* newest first */
+    CHECK_STR(l.items[0].name, "Alice\xE2\x80\x99s Adventures in Wonderland -- Lewis Carroll [Illustrated].epub");
+    bb_entry_list_free(&l);
+
+    bb_entry_list s = load("search_result.json");
+    CHECK_INT(s.count, 6);
+    bb_library_filter_books(&s);
+    CHECK_INT(s.count, 3); /* metadata + cache noise removed */
+    for (size_t i = 0; i < s.count; i++) {
+        CHECK(bb_entry_is_book(&s.items[i]));
+        CHECK(strstr(s.items[i].path, ".sdr/") == NULL);
+        CHECK(strncmp(s.items[i].path, "/koreader/", 10) != 0);
+    }
+    bb_entry_list_free(&s);
+}
+
+static void test_merge(void)
+{
+    bb_entry_list k, l;
+    bb_entry_list_init(&k);
+    bb_entry_list_init(&l);
+    bb_entry_list_push(&k, "Series", "/documents/Series", BB_ENTRY_DIR, 0, NULL, false);
+    bb_entry_list_push(&k, "Book A.epub", "/documents/Book A.epub", BB_ENTRY_FILE, 10, NULL, false);
+    bb_entry_list_push(&k, "Odd:Name.epub", "/documents/Odd:Name.epub", BB_ENTRY_FILE, 20, NULL, false);
+    bb_entry_list_push(&k, "Only Kindle.epub", "/documents/Only Kindle.epub", BB_ENTRY_FILE, 30, NULL, false);
+    bb_entry_list_push(&l, "book a.EPUB", "sdmc:/b/book a.EPUB", BB_ENTRY_FILE, 10, NULL, false);   /* case differs */
+    bb_entry_list_push(&l, "Odd_Name.epub", "sdmc:/b/Odd_Name.epub", BB_ENTRY_FILE, 20, NULL, false); /* sanitised ':' */
+    bb_entry_list_push(&l, "Only 3DS.epub", "sdmc:/b/Only 3DS.epub", BB_ENTRY_FILE, 40, NULL, false);
+
+    bb_row rows[7];
+    size_t n = bb_library_merge(&k, &l, rows);
+    CHECK_INT(n, 5);
+    bb_library_sort_rows(rows, n);
+    CHECK(rows[0].dir && rows[0].remote && !rows[0].local);            /* folders first */
+    CHECK_STR(rows[1].remote->name, "Book A.epub");
+    CHECK(rows[1].local != NULL);                                       /* on both */
+    CHECK_STR(rows[2].remote->name, "Odd:Name.epub");
+    CHECK(rows[2].local != NULL);
+    CHECK(!rows[3].remote && rows[3].local);                            /* 3DS only */
+    CHECK(rows[4].remote && !rows[4].local);                            /* Kindle only */
+    bb_entry_list_free(&k);
+    bb_entry_list_free(&l);
+}
+
+static void test_noise_and_sdr(void)
+{
+    CHECK(bb_path_is_noise("/documents/x/Title.sdr/metadata.epub.lua"));
+    CHECK(bb_path_is_noise("/documents/Title.sdr/sub/x"));
+    CHECK(bb_path_is_noise("/koreader/cache/a.cr3"));
+    CHECK(!bb_path_is_noise("/documents/Title.epub"));
+    CHECK(!bb_path_is_noise("/documents/my.sdr-notes/Title.epub")); /* ".sdr" must end the folder name */
+    CHECK(bb_path_is_noise(NULL));
+
+    char out[128];
+    CHECK_INT(bb_library_sdr_path("/a/Title.epub", out, sizeof out), BB_OK);
+    CHECK_STR(out, "/a/Title.sdr");
+    CHECK_INT(bb_library_sdr_path("/a/My.Book.v2.epub", out, sizeof out), BB_OK);
+    CHECK_STR(out, "/a/My.Book.v2.sdr");
+    CHECK_INT(bb_library_sdr_path("/a.b/NoExt", out, sizeof out), BB_ERR_INVALID_ARG);
+    CHECK_INT(bb_library_sdr_path("/a/Title.epub", out, 6), BB_ERR_TOO_BIG);
+}
+
+static void test_entry_list(void)
+{
+    bb_entry_list l;
+    bb_entry_list_init(&l);
+    for (int i = 0; i < 100; i++) {
+        char n[32];
+        snprintf(n, sizeof n, "f%03d.epub", i);
+        CHECK_INT(bb_entry_list_push(&l, n, "/x", BB_ENTRY_FILE, i, "2026-01-01T00:00:00Z", false), BB_OK);
+    }
+    CHECK_INT(l.count, 100);
+    bb_entry_list_remove(&l, 0);
+    CHECK_INT(l.count, 99);
+    CHECK_STR(l.items[0].name, "f001.epub");
+    bb_entry_list_remove(&l, 500); /* out of range: ignored */
+    CHECK_INT(l.count, 99);
+    bb_entry_list_free(&l);
+    CHECK_INT(l.count, 0);
+    CHECK_INT(bb_entry_list_push(&l, NULL, "/x", BB_ENTRY_FILE, 0, NULL, false), BB_ERR_INVALID_ARG);
+    bb_entry_list_free(&l);
+}
+
+int main(void)
+{
+    RUN(test_sanitize);
+    RUN(test_truncate);
+    RUN(test_ext);
+    RUN(test_unique);
+    RUN(test_listing_and_library);
+    RUN(test_merge);
+    RUN(test_noise_and_sdr);
+    RUN(test_entry_list);
+    return TEST_RESULT();
+}
