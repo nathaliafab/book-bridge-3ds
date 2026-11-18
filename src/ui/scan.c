@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: LicenseRef-TBD
  *
  * QR scanning screen. The outer camera delivers 400x240 RGB565 frames; every second frame goes to
- * the decoder in src/core/qr.c. The preview is a coarse grey grid (66x40 cells), enough to aim.
+ * the decoder in src/core/qr.c. The preview is a grey grid of 4 px cells (100x60), enough to aim.
+ * The bottom screen shows frame counters, so a camera that does not deliver frames can be told
+ * apart from a code that is not recognised.
  */
 #include "scan.h"
 
 #include <3ds.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,7 +17,13 @@
 
 #define CAM_W 400
 #define CAM_H 240
-#define CELL 6
+#define CELL 4
+
+typedef struct stats {
+    unsigned frames;   /* frames received */
+    unsigned restarts; /* times the camera reported a lost buffer and was restarted */
+    Result rc;         /* last CAMU_SetReceiving result */
+} stats;
 
 static bool camera_start(u32 *max_bytes)
 {
@@ -46,7 +55,7 @@ static unsigned grey_of(unsigned p)
     return (77 * ((p >> 11) << 3) + 150 * (((p >> 5) & 63) << 2) + 29 * ((p & 31) << 3)) >> 8;
 }
 
-static void draw(const uint16_t *frame, bool have_frame)
+static void draw(const uint16_t *frame, bool have_frame, const stats *st)
 {
     ui_frame_begin();
     ui_select_top();
@@ -80,7 +89,10 @@ static void draw(const uint16_t *frame, bool have_frame)
     ui_text(14, 76, 0.45f, ui_color_ink(), "20-30 cm away and keep it steady.");
     ui_text(14, 110, 0.42f, ui_color_muted(), "The code only carries the address.");
     ui_text(14, 126, 0.42f, ui_color_muted(), "You still enter the API token yourself.");
-    ui_text(14, 160, 0.45f, ui_color_primary(), have_frame ? "Looking for a QR code..." : "Starting the camera...");
+    ui_text(14, 156, 0.45f, ui_color_primary(), have_frame ? "Looking for a QR code..." : "Starting the camera...");
+    char diag[80];
+    snprintf(diag, sizeof diag, "frames %u  restarts %u  cam 0x%08X", st->frames, st->restarts, (unsigned)st->rc);
+    ui_text(14, 176, 0.36f, ui_color_muted(), diag);
     ui_button(12, 196, 296, 30, "Cancel", 0.55f, UI_BTN_OUTLINE);
     ui_frame_end();
 }
@@ -97,10 +109,13 @@ scan_result scan_qr(char *text, size_t text_size)
     }
 
     scan_result res = SCAN_CANCELLED;
+    stats st = {0, 0, 0};
     bool have_frame = false;
-    unsigned n = 0;
     Handle ev = 0;
     bool pending = false; /* a receive into frame[] is in flight */
+    Handle err_ev = 0;    /* signalled when the camera drops a buffer */
+    if (R_FAILED(CAMU_GetBufferErrorInterruptEvent(&err_ev, PORT_CAM1))) err_ev = 0;
+
     while (aptMainLoop()) {
         hidScanInput();
         u32 down = hidKeysDown();
@@ -110,23 +125,38 @@ scan_result scan_qr(char *text, size_t text_size)
             hidTouchRead(&tp);
             if (ui_in(tp.px, tp.py, 12, 196, 296, 30)) break;
         }
-        if (!pending) pending = R_SUCCEEDED(CAMU_SetReceiving(&ev, frame, PORT_CAM1, (u32)CAM_W * CAM_H * 2, (s16)max_bytes));
+
+        if (!pending) {
+            st.rc = CAMU_SetReceiving(&ev, frame, PORT_CAM1, (u32)CAM_W * CAM_H * 2, (s16)max_bytes);
+            pending = R_SUCCEEDED(st.rc);
+        }
         if (pending && R_SUCCEEDED(svcWaitSynchronization(ev, 100000000LL))) { /* 100 ms; a timeout keeps it pending */
             svcCloseHandle(ev);
             pending = false;
             have_frame = true;
-            if ((n++ & 1) == 0 && bb_qr_scan_rgb565(q, frame, text, text_size)) {
+            st.frames++;
+            if ((st.frames & 1) == 0 && bb_qr_scan_rgb565(q, frame, text, text_size)) {
                 res = SCAN_OK;
                 break;
             }
         }
-        draw(frame, have_frame);
+        if (err_ev && R_SUCCEEDED(svcWaitSynchronization(err_ev, 0))) { /* lost data: restart the capture */
+            if (pending) {
+                svcCloseHandle(ev);
+                pending = false;
+            }
+            CAMU_ClearBuffer(PORT_CAM1);
+            CAMU_StartCapture(PORT_CAM1);
+            st.restarts++;
+        }
+        draw(frame, have_frame, &st);
     }
     camera_stop();
     if (pending) { /* the camera must be done writing into frame[] before it is freed */
         svcWaitSynchronization(ev, 500000000LL);
         svcCloseHandle(ev);
     }
+    if (err_ev) svcCloseHandle(err_ev);
     bb_qr_free(q);
     free(frame);
     return res;

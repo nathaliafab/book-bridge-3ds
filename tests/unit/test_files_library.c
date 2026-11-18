@@ -199,9 +199,18 @@ static void test_merge(void)
     bb_entry_list_push(&l, "Odd_Name.epub", "sdmc:/b/Odd_Name.epub", BB_ENTRY_FILE, 20, NULL, false); /* sanitised ':' */
     bb_entry_list_push(&l, "Only 3DS.epub", "sdmc:/b/Only 3DS.epub", BB_ENTRY_FILE, 40, NULL, false);
 
-    bb_row rows[7];
+    /* a 3DS name over 96 bytes is stored on the Kindle cut to 96 bytes: still the same book */
+    char longname[160], cut[128];
+    memset(longname, 'x', 120);
+    strcpy(longname + 120, ".epub");
+    CHECK_INT(bb_filename_sanitize(longname, BB_FILENAME_MAX_DEFAULT, cut, sizeof cut), BB_OK);
+    CHECK(strlen(cut) < strlen(longname));
+    bb_entry_list_push(&k, cut, "/documents/cut.epub", BB_ENTRY_FILE, 5, NULL, false);
+    bb_entry_list_push(&l, longname, "sdmc:/b/long.epub", BB_ENTRY_FILE, 5, NULL, false);
+
+    bb_row rows[9];
     size_t n = bb_library_merge(&k, &l, rows);
-    CHECK_INT(n, 5);
+    CHECK_INT(n, 6); /* the long book is one row, on both devices */
     bb_library_sort_rows(rows, n);
     CHECK(rows[0].dir && rows[0].remote && !rows[0].local);            /* folders first */
     CHECK_STR(rows[1].remote->name, "Book A.epub");
@@ -210,6 +219,7 @@ static void test_merge(void)
     CHECK(rows[2].local != NULL);
     CHECK(!rows[3].remote && rows[3].local);                            /* 3DS only */
     CHECK(rows[4].remote && !rows[4].local);                            /* Kindle only */
+    CHECK(rows[5].remote && rows[5].local);                             /* the long name matched its cut copy */
     bb_entry_list_free(&k);
     bb_entry_list_free(&l);
 }

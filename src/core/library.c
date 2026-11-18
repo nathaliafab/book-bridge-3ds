@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-TBD */
 #include "library.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -101,16 +102,27 @@ static const char *row_name(const bb_row *r) { return r->remote ? r->remote->nam
 
 size_t bb_library_merge(const bb_entry_list *remote, const bb_entry_list *local, bb_row *out)
 {
+    typedef char name_key[BB_FILENAME_MAX_DEFAULT + 8];
     size_t n = 0;
     bool *used = calloc(local->count + 1, sizeof *used);
-    if (!used) return 0;
+    name_key *lkeys = calloc(local->count + 1, sizeof *lkeys);
+    if (!used || !lkeys) {
+        free(used);
+        free(lkeys);
+        return 0;
+    }
+    /* Both sides are compared in their sanitised form: a long 3DS name that was uploaded to the Kindle
+     * is stored there cut to 96 bytes, so the raw names would never match. */
+    for (size_t j = 0; j < local->count; j++)
+        if (bb_filename_sanitize(local->items[j].name, BB_FILENAME_MAX_DEFAULT, lkeys[j], sizeof lkeys[j]) != BB_OK)
+            snprintf(lkeys[j], sizeof lkeys[j], "%.*s", BB_FILENAME_MAX_DEFAULT, local->items[j].name);
     for (size_t i = 0; i < remote->count; i++) {
         const bb_entry *k = &remote->items[i];
         bb_row r = {k, NULL, k->type == BB_ENTRY_DIR};
-        char key[BB_FILENAME_MAX_DEFAULT + 8];
+        name_key key;
         if (!r.dir && bb_filename_sanitize(k->name, BB_FILENAME_MAX_DEFAULT, key, sizeof key) == BB_OK) {
             for (size_t j = 0; j < local->count; j++) {
-                if (!used[j] && ci_cmp(key, local->items[j].name) == 0) {
+                if (!used[j] && ci_cmp(key, lkeys[j]) == 0) {
                     r.local = &local->items[j];
                     used[j] = true;
                     break;
@@ -125,6 +137,7 @@ size_t bb_library_merge(const bb_entry_list *remote, const bb_entry_list *local,
         out[n++] = r;
     }
     free(used);
+    free(lkeys);
     return n;
 }
 
