@@ -5,17 +5,18 @@ CC    ?= cc
 ROOT  := $(abspath ..)
 CORE  := $(ROOT)/src/core
 CJSON := $(ROOT)/third_party/cjson
+QUIRC := $(ROOT)/third_party/quirc
 BUILD := build
-SAN   := -fsanitize=address,undefined -fno-sanitize-recover=all
+SAN   := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-sanitize=nonnull-attribute  # quirc v1.2 memcpy(NULL, 0)
 DEFS  := -DCJSON_NESTING_LIMIT=32 -DBB_FIXTURE_DIR=\"$(ROOT)/tests/fixtures\"
-TESTS := test_core_basics test_files_library test_json_config test_api_transfer
+TESTS := test_core_basics test_files_library test_json_config test_api_transfer test_qr
 
 .PHONY: test clean
 test: $(TESTS)
 
 $(TESTS): %: unit/%.c
 	@mkdir -p $(BUILD)
-	$(CC) -std=c11 -Wall -Wextra -O1 -g $(SAN) $(DEFS) -I$(CORE) -I$(CJSON) $< $(wildcard $(CORE)/*.c) $(CJSON)/cJSON.c -lm -o $(BUILD)/$@
+	$(CC) -std=c11 -Wall -Wextra -O1 -g $(SAN) $(DEFS) -I$(CORE) -I$(CJSON) -I$(QUIRC) $< $(wildcard $(CORE)/*.c) $(CJSON)/cJSON.c $(wildcard $(QUIRC)/*.c) -lm -o $(BUILD)/$@
 	./$(BUILD)/$@
 
 clean:

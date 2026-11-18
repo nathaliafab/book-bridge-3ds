@@ -31,14 +31,19 @@ bool bb_platform_init(void)
 
 void bb_platform_exit(void)
 {
-    bb_platform_http_cleanup(); /* before curl_global_cleanup() */
-    curl_global_cleanup();
+    bb_exit_log("platform: closing the HTTP handle");
+    bb_platform_http_cleanup();
+    /* curl_global_cleanup() is skipped on purpose: the process is ending anyway, and it is one of
+     * the calls that could block here. */
+    bb_exit_log("platform: socExit");
     if (g_soc_buffer) {
         socExit();
         free(g_soc_buffer);
         g_soc_buffer = NULL;
     }
+    bb_exit_log("platform: acExit");
     if (g_acu_ready) acExit();
+    bb_exit_log("platform: done");
 }
 
 bool bb_platform_wifi_connected(void)

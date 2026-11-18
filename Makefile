@@ -4,7 +4,6 @@
 #   make cia    builds bookbridge.cia    (installable; needs makerom and bannertool on PATH)
 #   make clean
 # PC tests (no devkitPro needed):  make -C tests test
-# STATUS: the 3DS half has NOT been compiled or tested on hardware yet.
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 ifeq ($(strip $(DEVKITARM)),)
@@ -15,8 +14,8 @@ include $(DEVKITARM)/3ds_rules
 
 TARGET   := bookbridge
 BUILD    := build
-SOURCES  := src src/core src/platform/3ds src/ui third_party/cjson
-INCLUDES := src/core src/platform/3ds src/ui third_party/cjson
+SOURCES  := src src/core src/platform/3ds src/ui third_party/cjson third_party/quirc
+INCLUDES := src/core src/platform/3ds src/ui third_party/cjson third_party/quirc
 
 APP_TITLE       := Book Bridge
 APP_DESCRIPTION := Move books between a Kindle and the 3DS

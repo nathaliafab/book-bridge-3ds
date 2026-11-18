@@ -2,6 +2,7 @@
 #include "ui.h"
 
 #include <citro2d.h>
+#include <math.h>
 #include <string.h>
 
 static C3D_RenderTarget *g_top, *g_bottom, *g_current;
@@ -61,6 +62,11 @@ void ui_clear(u32 rgba)
 void ui_rect(float x, float y, float w, float h, u32 rgba)
 {
     C2D_DrawRectSolid(x, y, nz(), w, h, rgba);
+}
+
+void ui_rect_flat(float x, float y, float w, float h, u32 rgba)
+{
+    C2D_DrawRectSolid(x, y, g_z, w, h, rgba);
 }
 
 void ui_circle(float cx, float cy, float r, u32 rgba)
@@ -180,6 +186,33 @@ void ui_icon_wifi(float x, float y, u32 rgba)
     ui_rect(x, y + 6, 3, 4, rgba);
     ui_rect(x + 5, y + 3, 3, 7, rgba);
     ui_rect(x + 10, y, 3, 10, rgba);
+}
+
+/* ---- logo ---- */
+
+/* Same geometry as meta/logo.svg: two arch halves, two posts and a deck, on a 404-unit-wide base. */
+void ui_logo(float x, float y, float size, u32 left, u32 right)
+{
+    const float s = size / 404.0f;
+    const float pi = 3.14159265f, end = 1.6097f; /* arc runs from 180 degrees up to just short of the top */
+    const float rx = 165.0f, ry = 138.35f;      /* mid-line of the 30-unit-thick ring */
+    float px[2] = {0, 0}, py[2] = {0, 0};
+    for (int side = 0; side < 2; side++) {
+        u32 col = side == 0 ? left : right;
+        for (int i = 0; i <= 14; i++) {
+            float t = pi - (pi - end) * (float)i / 14.0f;
+            float ax = 256.0f + (side == 0 ? 1.0f : -1.0f) * rx * cosf(t);
+            float ay = 330.0f - ry * sinf(t) - 13.6f;
+            float X = x + (ax - 54.0f) * s, Y = y + (ay - 163.5f) * s;
+            ui_circle(X, Y, 15.0f * s, col);
+            if (i > 0) ui_line(px[side], py[side], X, Y, 30.0f * s, col);
+            px[side] = X;
+            py[side] = Y;
+        }
+    }
+    ui_rect(x + (176.0f - 6.0f - 54.0f) * s, y + (222.4f - 13.6f - 163.5f) * s, 12.0f * s, 107.6f * s, left);
+    ui_rect(x + (336.0f - 6.0f - 54.0f) * s, y + (222.4f - 13.6f - 163.5f) * s, 12.0f * s, 107.6f * s, right);
+    ui_round_rect(x, y + (330.0f - 13.6f - 163.5f) * s, 404.0f * s, 32.0f * s, 16.0f * s, left);
 }
 
 /* ---- palette ---- */

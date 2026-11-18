@@ -2,6 +2,7 @@
 #include "net_policy.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 /* Parses exactly four decimal octets. Returns false on anything unusual. */
@@ -93,6 +94,33 @@ bb_net_verdict bb_net_check_base_url(const char *url, bool allow_loopback)
     if (!parse_ipv4(host, host_len, o)) return BB_NET_HOSTNAME_OVER_HTTP;
     if (!private_range(o, allow_loopback)) return BB_NET_PUBLIC_IP_OVER_HTTP;
     return BB_NET_OK;
+}
+
+bool bb_net_base_url_from_text(const char *text, char *out, size_t out_size)
+{
+    if (!text || !out || out_size < 32) return false;
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') text++;
+    const char *p = strstr(text, "://");
+    p = p ? p + 3 : text;
+    const char *end = p;
+    while (*end && *end != ':' && *end != '/' && *end != '?' && *end != '#') end++;
+    size_t host_len = (size_t)(end - p);
+    if (host_len == 0 || host_len > 15) return false;
+    char host[16];
+    memcpy(host, p, host_len);
+    host[host_len] = '\0';
+    if (!bb_net_ipv4_is_private(host, false)) return false;
+
+    long port = 54321;
+    if (*end == ':') {
+        port = 0;
+        int digits = 0;
+        for (const char *q = end + 1; *q >= '0' && *q <= '9' && digits < 6; q++, digits++) port = port * 10 + (*q - '0');
+        if (digits == 0 || port < 1 || port > 65535) return false;
+    }
+    int n = snprintf(out, out_size, "http://%s:%ld", host, port);
+    if (n < 0 || (size_t)n >= out_size) return false;
+    return bb_net_check_base_url(out, false) == BB_NET_OK;
 }
 
 const char *bb_net_verdict_str(bb_net_verdict v)

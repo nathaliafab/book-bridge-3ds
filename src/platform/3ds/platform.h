@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-TBD
  *
- * 3DS-only glue. STATUS: written against libctru/citro2d/libcurl docs, NOT YET COMPILED.
+ * 3DS-only glue.
  * Nothing in src/core may include this header.
  */
 #ifndef BB_PLATFORM_H
@@ -26,7 +26,11 @@ void bb_platform_http_cleanup(void);
 
 /* SD-card filesystem (sdmc:/). */
 bb_fs *bb_platform_fs(void);
-bb_status bb_platform_mkdirs(const char *dir); /* like mkdir -p, under sdmc:/ only */
+bb_status bb_platform_mkdirs(const char *dir);
+
+/* Shutdown safety nets (see exit.c): call bb_exit_watchdog() right before cleanup starts. */
+void bb_exit_watchdog(void);
+void bb_exit_log(const char *msg); /* like mkdir -p, under sdmc:/ only */
 
 /* Lists one SD folder (no recursion, skips dot files). entry.path is the full sdmc:/ path. */
 bb_status bb_platform_list_dir(const char *dir, bb_entry_list *out);

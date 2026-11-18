@@ -9,7 +9,6 @@
  *  - a blocking network call first draws a "busy" frame;
  *  - a transfer redraws the queue screens from its progress hook and polls the touch screen
  *    ("Cancel all", the X on a waiting job) and the B button.
- * STATUS: NOT YET COMPILED ON A 3DS.
  */
 #include "browser.h"
 
@@ -187,6 +186,14 @@ static void title_of(const char *name, char *out, size_t n)
     snprintf(out, n, "%s", name);
     const char *e = ext_of(name);
     if (e[0] && strlen(name) - strlen(e) - 1 < n) out[strlen(name) - strlen(e) - 1] = '\0';
+}
+
+/* Display title cut so it wraps to at most two lines (long file names used to overlap other text). */
+static void title_short(const char *name, char *out, size_t n, size_t max_chars)
+{
+    char full[320];
+    title_of(name, full, sizeof full);
+    fit(out, n, full, max_chars);
 }
 
 /* Strips "sdmc:/" or "/" and ends with a slash: "sdmc:/3ds/x" -> "3ds/x/". */
@@ -378,10 +385,12 @@ static void top_frame(const char *title, const char *pill)
 static void draw_cover(float x, float y, float w, float h, const char *name)
 {
     static const unsigned pal[][3] = {{0x7B, 0x2D, 0x3B}, {0x25, 0x46, 0x6B}, {0x2F, 0x6B, 0x4F},
-                                      {0x8A, 0x6A, 0x1F}, {0x5B, 0x3A, 0x6B}};
-    unsigned hash = 5381;
-    for (const char *p = name; *p; p++) hash = hash * 33 + (unsigned char)*p;
-    const unsigned *c = pal[hash % 5];
+                                      {0x8A, 0x6A, 0x1F}, {0x5B, 0x3A, 0x6B}, {0x1F, 0x6F, 0x8B},
+                                      {0xA0, 0x4A, 0x2A}, {0x4B, 0x5D, 0x2A}, {0x6B, 0x3F, 0x2A},
+                                      {0x3A, 0x4A, 0x7A}};
+    unsigned hash = 2166136261u; /* FNV-1a: close names still get different colours */
+    for (const char *p = name; *p; p++) hash = (hash ^ (unsigned char)*p) * 16777619u;
+    const unsigned *c = pal[(hash >> 8) % 10];
     ui_rect(x + 6, y + 6, w, h, ui_rgb(0xD5, 0xDB, 0xD8)); /* soft shadow */
     ui_round_rect(x, y, w, h, 6, ui_rgb(c[0], c[1], c[2]));
     ui_rect(x, y + 4, 8, h - 8, ui_rgb(c[0] * 3 / 4, c[1] * 3 / 4, c[2] * 3 / 4));
@@ -390,8 +399,11 @@ static void draw_cover(float x, float y, float w, float h, const char *name)
     ui_rect(x + 18, y + h * 0.72f, w - 32, 2, ui_rgb(0xD9, 0xB5, 0x6E));
     char t[96];
     title_of(name, t, sizeof t);
+    /* the text zone sits between the two gold lines: cut the title to what fits in it */
+    int lines = (int)(h * 0.46f / 15.0f), per_line = (int)((w - 34) / 5.8f);
+    size_t cap = (size_t)(lines * per_line * 0.8f);
     char shown[64];
-    fit(shown, sizeof shown, t, 40);
+    fit(shown, sizeof shown, t, cap < 8 ? 8 : (cap > 60 ? 60 : cap));
     ui_text_wrap(x + 18, y + h * 0.24f, w - 34, 0.45f, cream, shown);
 }
 
@@ -435,10 +447,10 @@ static void draw_row(const bb_row *r, float y, bool sel, bool queued)
     }
     draw_badge(x + 8, y + 5, row_name(r));
     title_of(row_name(r), title, sizeof title);
-    text_fit(x + 48, y + 1, 0.46f, ui_color_ink(), title, 30);
+    text_fit(x + 48, y, 0.44f, ui_color_ink(), title, 31);
     char sz[24];
     fmt_size(g.tab == TAB_KINDLE ? r->remote->size : r->local->size, sz, sizeof sz);
-    ui_text(x + 48, y + 15, 0.34f, ui_color_muted(), sz);
+    ui_text(x + 48, y + 15.5f, 0.32f, ui_color_muted(), sz);
 
     bool other = (g.tab == TAB_KINDLE) ? (r->local != NULL) : (r->remote != NULL);
     float rx = x + LIST_W;
@@ -493,16 +505,17 @@ static void draw_bottom_list(void)
     ui_clear(ui_color_bg());
 
     /* row 1: Back, tabs, Sync */
-    ui_button(12, 4, 56, 24, "< Back", 0.42f, UI_BTN_OUTLINE);
-    ui_card(72, 4, 180, 26, ui_color_card(), ui_color_line());
+    ui_button(12, 4, 48, 24, "< Back", 0.4f, UI_BTN_OUTLINE);
+    ui_card(64, 4, 162, 26, ui_color_card(), ui_color_line());
     char lab[40];
     snprintf(lab, sizeof lab, "Kindle %u", (unsigned)g.n_k);
-    if (g.tab == TAB_KINDLE) ui_round_rect(76, 7, 86, 20, 10, ui_color_primary());
-    ui_text_center(76, 86, 10, 0.45f, g.tab == TAB_KINDLE ? ui_color_card() : ui_color_ink(), lab);
+    if (g.tab == TAB_KINDLE) ui_round_rect(68, 7, 76, 20, 10, ui_color_primary());
+    ui_text_center(68, 76, 10, 0.43f, g.tab == TAB_KINDLE ? ui_color_card() : ui_color_ink(), lab);
     snprintf(lab, sizeof lab, "3DS %u", (unsigned)g.n_l);
-    if (g.tab == TAB_3DS) ui_round_rect(162, 7, 86, 20, 10, ui_color_primary());
-    ui_text_center(162, 86, 10, 0.45f, g.tab == TAB_3DS ? ui_color_card() : ui_color_ink(), lab);
-    ui_button(256, 4, 52, 24, "Sync", 0.42f, UI_BTN_OUTLINE);
+    if (g.tab == TAB_3DS) ui_round_rect(148, 7, 76, 20, 10, ui_color_primary());
+    ui_text_center(148, 76, 10, 0.43f, g.tab == TAB_3DS ? ui_color_card() : ui_color_ink(), lab);
+    ui_button(230, 4, 40, 24, "Sync", 0.4f, UI_BTN_OUTLINE);
+    ui_button(274, 4, 34, 24, "Exit", 0.4f, UI_BTN_DANGER_OUTLINE);
 
     /* row 2: Kindle = up + breadcrumb, 3DS = filter chips */
     if (g.tab == TAB_KINDLE) {
@@ -558,7 +571,7 @@ static void draw_top_list(void)
 {
     char pill[80];
     if (g.tab == TAB_KINDLE) snprintf(pill, sizeof pill, "Connected - %s", g.host);
-    else snprintf(pill, sizeof pill, "SD card - %u books", (unsigned)g.n_l);
+    else snprintf(pill, sizeof pill, "SD card - %u book%s", (unsigned)g.n_l, g.n_l == 1 ? "" : "s");
     top_frame(g.tab == TAB_KINDLE ? "Kindle library" : "3DS library", pill);
 
     const bb_row *r = cur();
@@ -569,9 +582,9 @@ static void draw_top_list(void)
         ui_text(30, 104, 0.5f, ui_color_muted(), "A folder on the Kindle. Tap it to open.");
     } else {
         draw_cover(30, 48, 100, 140, row_name(r));
-        char title[320], sz[24];
-        title_of(row_name(r), title, sizeof title);
-        ui_text_wrap(150, 44, 240, 0.7f, ui_color_ink(), title);
+        char title[160], sz[24];
+        title_short(row_name(r), title, sizeof title, 44);
+        ui_text_wrap(150, 44, 240, 0.6f, ui_color_ink(), title);
         fmt_size(r->remote ? r->remote->size : r->local->size, sz, sizeof sz);
         char ext[8] = "";
         snprintf(ext, sizeof ext, "%s", ext_of(row_name(r)));
@@ -612,9 +625,13 @@ static void draw_top_list(void)
         }
         text_fit(162, 191, 0.5f, ui_color_ink(), dir, 30);
     }
-    if (g.status[0])
-        text_fit(14, 204, 0.42f, g.status_is_error ? ui_color_danger() : ui_color_primary(), g.status, 40);
-    ui_text_center(0, UI_TOP_W, 224, 0.4f, ui_color_muted(), "Scroll with the D-pad or drag the list on the bottom screen");
+    if (g.status[0]) { /* the status takes the footer line, so it never overlaps the cards */
+        char st[80];
+        fit(st, sizeof st, g.status, 62);
+        ui_text_center(0, UI_TOP_W, 224, 0.42f, g.status_is_error ? ui_color_danger() : ui_color_primary(), st);
+    } else {
+        ui_text_center(0, UI_TOP_W, 224, 0.4f, ui_color_muted(), "Scroll with the D-pad or drag the list on the bottom screen");
+    }
 }
 
 /* ------------------------------------------------------------------ drawing: dialogs */
@@ -687,9 +704,9 @@ static void draw_dialog_top(void)
     snprintf(pill, sizeof pill, "Connected - %s", g.host);
     top_frame(g.dlg == DLG_DELETE ? "Delete book" : "Move book", pill);
     draw_cover(30, 56, 86, 122, g.dbook.name);
-    char t[320];
-    title_of(g.dbook.name, t, sizeof t);
-    ui_text_wrap(140, 46, 250, 0.7f, ui_color_ink(), t);
+    char t[160];
+    title_short(g.dbook.name, t, sizeof t, 44);
+    ui_text_wrap(140, 46, 250, 0.6f, ui_color_ink(), t);
     ui_card(140, 96, 118, 30, ui_color_card(), ui_color_line());
     ui_card(266, 96, 126, 30, ui_color_card(), ui_color_line());
     if (g.dbook.on_l) {
@@ -812,8 +829,8 @@ static void draw_queue_top(void)
     const job *j = (g.active >= 0 && g.active < g.nq) ? &g.q[g.active] : NULL;
     if (!j) return;
     draw_cover(30, 48, 86, 120, j->b.name);
-    char t[320];
-    title_of(j->b.name, t, sizeof t);
+    char t[160];
+    title_short(j->b.name, t, sizeof t, 44);
     ui_round_rect(136, 44, 190, 22, 11, ui_color_tint());
     ui_text(148, 47, 0.42f, ui_color_primary(), j->to_kindle ? "Sending to Kindle" : "Downloading from Kindle");
     ui_text_wrap(136, 70, 256, 0.6f, ui_color_ink(), t);
@@ -1256,10 +1273,11 @@ static const bb_row *row_at(int y)
 /* A finished tap on the list screen. Returns true to leave it ("Back"); *quit asks to exit the app. */
 static bool tap_list(int x, int y, bool *quit)
 {
-    if (ui_in(x, y, 12, 4, 56, 24)) return true;
-    if (ui_in(x, y, 72, 4, 90, 26)) { if (g.tab != TAB_KINDLE) switch_view(TAB_KINDLE, g.filter); return false; }
-    if (ui_in(x, y, 162, 4, 90, 26)) { if (g.tab != TAB_3DS) switch_view(TAB_3DS, g.filter); return false; }
-    if (ui_in(x, y, 256, 4, 52, 24)) { refresh(true, true); return false; }
+    if (ui_in(x, y, 12, 4, 48, 24)) return true;
+    if (ui_in(x, y, 64, 4, 82, 26)) { if (g.tab != TAB_KINDLE) switch_view(TAB_KINDLE, g.filter); return false; }
+    if (ui_in(x, y, 146, 4, 80, 26)) { if (g.tab != TAB_3DS) switch_view(TAB_3DS, g.filter); return false; }
+    if (ui_in(x, y, 230, 4, 40, 24)) { refresh(true, true); return false; }
+    if (ui_in(x, y, 274, 4, 34, 24)) { *quit = true; return false; } /* Exit the app */
     if (g.tab == TAB_KINDLE && ui_in(x, y, 12, 32, 28, 24)) { go_up(); return false; }
     if (g.tab == TAB_3DS && y >= 33 && y < 55) {
         float cx = 12;

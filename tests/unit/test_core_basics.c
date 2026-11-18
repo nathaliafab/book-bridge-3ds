@@ -142,6 +142,24 @@ static void test_url_build(void)
 
 static void test_net_policy(void)
 {
+    char u[64];
+    CHECK(bb_net_base_url_from_text("http://10.0.0.45:54321", u, sizeof u));
+    CHECK_STR(u, "http://10.0.0.45:54321");
+    CHECK(bb_net_base_url_from_text("https://192.168.0.7:54321/", u, sizeof u)); /* ZenFM defaults to HTTPS: use HTTP */
+    CHECK_STR(u, "http://192.168.0.7:54321");
+    CHECK(bb_net_base_url_from_text("  10.1.2.3", u, sizeof u)); /* bare address: default port */
+    CHECK_STR(u, "http://10.1.2.3:54321");
+    CHECK(bb_net_base_url_from_text("http://172.16.0.9:8080/files?x=1", u, sizeof u));
+    CHECK_STR(u, "http://172.16.0.9:8080");
+    CHECK(!bb_net_base_url_from_text("http://8.8.8.8:54321", u, sizeof u));      /* public address */
+    CHECK(!bb_net_base_url_from_text("http://example.com", u, sizeof u));        /* hostname */
+    CHECK(!bb_net_base_url_from_text("http://user@10.0.0.5:1", u, sizeof u));    /* userinfo */
+    CHECK(!bb_net_base_url_from_text("http://10.0.0.5:0", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text("http://10.0.0.5:99999", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text("http://10.0.0.5:", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text("http://010.0.0.5", u, sizeof u));          /* leading zero */
+    CHECK(!bb_net_base_url_from_text("", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text(NULL, u, sizeof u));
     CHECK_INT(bb_net_check_base_url("http://192.168.0.42:54321", false), BB_NET_OK);
     CHECK_INT(bb_net_check_base_url("http://192.168.0.42:54321/", false), BB_NET_OK);
     CHECK_INT(bb_net_check_base_url("http://172.16.0.1", false), BB_NET_OK);

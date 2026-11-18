@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: LicenseRef-TBD
  *
  * libcurl implementation of bb_http_transport.
- * STATUS: NOT YET COMPILED OR RUN ON HARDWARE. Review against the contract in http_transport.h.
  */
 #include <curl/curl.h>
 #include <stdio.h>

@@ -49,6 +49,7 @@ AccessControlInfo:
   ResourceLimitCategory   : Application
   ServiceAccessControl:       # belongs here, not in SystemControlInfo
     - APT:U
+    - cam:u         # camera (QR scan)
     - ac:u          # Wi-Fi
     - cfg:u
     - fs:USER
