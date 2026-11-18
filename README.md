@@ -88,4 +88,4 @@ docker compose run --rm builder make -C tests test
 [quirc](https://github.com/dlbeer/quirc) v1.2 (ISC, QR decoding), both vendored in `third_party/`.
  
 *Does not remove DRM. "Kindle" is a trademark of Amazon.com, Inc.; this project is not affiliated
-with Amazon, Nintendo or ZenFM. License not chosen yet (all rights reserved).*
+with Amazon, Nintendo or ZenFM.*
