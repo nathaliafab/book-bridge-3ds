@@ -31,7 +31,8 @@ static char g_status[160] = "";
 static bool g_status_is_error;
 static bb_config g_cfg;
 static bool g_quit;
-static bool g_help;  /* "Help & settings" on the bottom screen, safety notes on the top one */
+static bool g_help;
+static bool g_help_safety;
 static bool g_intro; /* the first-run "Before you start" screen */
 
 static void draw(void);
@@ -215,7 +216,7 @@ static void action_edit_folder(bool kindle)
 static void action_connect(void)
 {
     if (g_cfg.base_url[0] == '\0') { set_status("Enter the Kindle address first.", true); return; }
-    if (g_cfg.token[0] == '\0') { set_status("Enter the API token first (Change).", true); return; }
+    if (g_cfg.token[0] == '\0') { set_status("Enter the API token first (tap Edit).", true); return; }
     if (!bb_platform_wifi_connected()) { set_status("Wi-Fi is off. Connect to your home network.", true); return; }
     bb_api api;
     bb_status r = bb_api_init(&api, bb_platform_http(), g_cfg.base_url, g_cfg.token, false);
@@ -254,14 +255,15 @@ static int conn_rows(conn_row out[1 + BB_MAX_RECENT])
     return n;
 }
 
-/* Three rows (active + 2 recent) must end above the Connect button: 106 + 2*27 + 24 = 184 < 190. */
-#define ROW_Y0 106
-#define ROW_PITCH 27
-#define ROW_H 24
-#define CONNECT_Y 190
-#define CONNECT_H 26
-#define FOOT_Y 220
-#define FOOT_H 18
+/* Three rows (active + 2 recent) must end above the Connect button: 104 + 2*26 + 23 = 179 < 184. */
+#define ROW_Y0 104
+#define ROW_PITCH 26
+#define ROW_H 23
+#define CONNECT_Y 184
+#define CONNECT_H 24
+#define FOOT_Y 212
+#define FOOT_H 24
+#define STEP_Y 164 /* top screen: the three step cards */
 
 /* An e-reader like a Kindle Voyage: dark bezel, a page with a heading and text, a bookmark ribbon. */
 static void draw_kindle(float x, float y)
@@ -279,7 +281,6 @@ static void draw_kindle(float x, float y)
     ui_rect(x + 50, y + 18, 3, 3, page);
     ui_rect(x + 2, y + 32, 2, 20, ui_rgb(0x55, 0x5E, 0x5C)); /* page-turn bars */
     ui_rect(x + 60, y + 32, 2, 20, ui_rgb(0x55, 0x5E, 0x5C));
-    ui_text_center(x, 64, y + 79, 0.32f, ui_rgb(0xA7, 0xB0, 0xAD), "kindle");
 }
 
 /* A New 3DS XL clamshell: dark top shell, red bottom shell, screens, D-pad and buttons. */
@@ -307,15 +308,40 @@ static void draw_3ds(float x, float y)
     ui_circle(x + 92, y + 71, 3.5f, dark);
 }
 
+/* Three lines of text, vertically centred in the card: l2 may be NULL. Text is cut to fit the card. */
 static void step_card(float x, int n, const char *l1, const char *l2, const char *sub)
 {
-    ui_card(x, 168, 124, 52, ui_color_card(), ui_color_line());
-    ui_circle(x + 18, 194, 11, ui_color_primary());
+    const float cy = STEP_Y + 26, tx = x + 34, tw = 124 - 34 - 6;
+    ui_card(x, STEP_Y, 124, 52, ui_color_card(), ui_color_line());
+    ui_circle(x + 17, cy, 10, ui_color_primary());
     char num[2] = {(char)('0' + n), 0};
-    ui_text_center(x + 7, 22, 184, 0.5f, ui_color_card(), num);
-    ui_text(x + 36, 172, 0.4f, ui_color_ink(), l1);
-    if (l2) ui_text(x + 36, 184, 0.4f, ui_color_ink(), l2);
-    ui_text(x + 36, l2 ? 198 : 190, 0.34f, ui_color_muted(), sub); /* keep subtitles under ~20 characters */
+    ui_text_center_v(x + 7, 20, cy, 0.5f, ui_color_card(), num);
+    float y = l2 ? STEP_Y + 8 : STEP_Y + 14; /* the block is 38 px high with l2, 26 px without */
+    ui_text_fit(tx, y, 0.4f, ui_color_ink(), l1, tw);
+    y += 12;
+    if (l2) {
+        ui_text_fit(tx, y, 0.4f, ui_color_ink(), l2, tw);
+        y += 12;
+    }
+    ui_text_fit(tx, y + 2, 0.36f, ui_color_muted(), sub, tw);
+}
+
+/* A card with the number in a circle and wrapped text. */
+static void numbered_card(float y, float h, int n, u32 color, const char *text)
+{
+    ui_card(12, y, 376, h, ui_color_card(), ui_color_line());
+    ui_circle(32, y + h / 2, 10, color);
+    char num[2] = {(char)('0' + n), 0};
+    ui_text_center_v(22, 20, y + h / 2, 0.5f, ui_color_card(), num);
+    bool two = ui_text_width(0.42f, text) > 330.0f;
+    ui_text_wrap(52, y + h / 2 - (two ? 12.5f : 6.5f), 330, 0.42f, ui_color_ink(), text);
+}
+
+/* "Edit >" link, right-aligned at right_x. */
+static void edit_link(float right_x, float cy)
+{
+    ui_icon_chevron(right_x - 3, cy, 4, true, ui_color_primary());
+    ui_text_right(right_x - 10, cy - 7.75f, 0.5f, ui_color_primary(), "Edit");
 }
 
 /* ---- first-run screen and safety notes ---- */
@@ -326,16 +352,7 @@ static void top_header(const char *title)
     ui_clear(ui_color_bg());
     ui_rect(0, 0, UI_TOP_W, 32, ui_color_primary());
     ui_logo(14, 8, 32, ui_color_card(), ui_color_tint());
-    ui_text(56, 4, 0.7f, ui_color_card(), title);
-}
-
-static void need_row(float y, int n, const char *text)
-{
-    ui_card(12, y, 376, 30, ui_color_card(), ui_color_line());
-    ui_circle(32, y + 15, 10, ui_color_primary());
-    char num[2] = {(char)('0' + n), 0};
-    ui_text_center(22, 20, y + 7, 0.5f, ui_color_card(), num);
-    ui_text(52, y + 7, 0.44f, ui_color_ink(), text);
+    ui_text_vcenter(56, 16, 0.7f, ui_color_card(), title);
 }
 
 static void draw_top_intro(void)
@@ -343,14 +360,12 @@ static void draw_top_intro(void)
     top_header("Before you start");
     ui_text(14, 40, 0.5f, ui_color_ink(), "Book Bridge moves books between a Kindle and this 3DS.");
     ui_text(14, 62, 0.45f, ui_color_muted(), "You need:");
-    need_row(80, 1, "A jailbroken Kindle with KOReader and the ZenFM plugin.");
-    need_row(114, 2, "ZenFM running, with its plain HTTP option turned on.");
-    need_row(148, 3, "Both devices on the SAME home Wi-Fi.");
+    numbered_card(80, 30, 1, ui_color_primary(), "A jailbroken Kindle with KOReader and the ZenFM plugin.");
+    numbered_card(114, 30, 2, ui_color_primary(), "ZenFM running, with its plain HTTP option turned on.");
+    numbered_card(148, 30, 3, ui_color_primary(), "Both devices on the SAME home Wi-Fi.");
     ui_card(12, 186, 376, 44, ui_color_card(), ui_color_line());
-    ui_circle(32, 208, 10, ui_color_warn());
-    ui_circle(32, 208, 8, ui_color_card());
-    ui_text(29, 197, 0.5f, ui_color_warn(), "!");
-    ui_text_wrap(52, 190, 330, 0.42f, ui_color_ink(),
+    ui_icon_alert(32, 208, 10, ui_color_warn());
+    ui_text_wrap(52, 195, 330, 0.42f, ui_color_ink(),
                  "Only DRM-free books work. Books bought in the Amazon store are protected and cannot be opened.");
 }
 
@@ -361,22 +376,35 @@ static void draw_top_safety(void)
         "The access token is stored unencrypted on the SD card and lets this 3DS read, add and delete files on your Kindle.",
         "If you lose the card, revoke the token in ZenFM.",
         "Deleting is permanent. Nothing is deleted without confirmation."};
-    top_header("Help & safety");
+    top_header("Safety notes");
     for (int i = 0; i < 4; i++) {
         float y = 42.0f + (float)i * 45.0f;
         ui_card(12, y, 376, 40, ui_color_card(), ui_color_line());
-        ui_circle(32, y + 20, 10, i == 3 ? ui_color_danger() : ui_color_warn());
-        ui_circle(32, y + 20, 8, ui_color_card());
-        ui_text(29, y + 9, 0.5f, i == 3 ? ui_color_danger() : ui_color_warn(), "!");
-        ui_text_wrap(52, y + 5, 330, 0.42f, ui_color_ink(), notes[i]);
+        ui_icon_alert(32, y + 20, 10, i == 3 ? ui_color_danger() : ui_color_warn());
+        bool two = ui_text_width(0.42f, notes[i]) > 330.0f;
+        ui_text_wrap(52, y + (two ? 7.5f : 13.5f), 330, 0.42f, ui_color_ink(), notes[i]);
     }
+}
+
+/* Help page 1: how to connect, then the keys. */
+static void draw_top_howto(void)
+{
+    static const char *const steps[4] = {
+        "On the Kindle, open KOReader > ZenFM and start the server.",
+        "Turn on ZenFM's plain HTTP option and note the address (it shows a QR code).",
+        "Here: tap Scan QR to read the code, or Edit to type the address.",
+        "Tap Edit next to API token, or use Get a token with the ZenFM password."};
+    top_header("How to connect");
+    for (int i = 0; i < 4; i++) numbered_card(40.0f + (float)i * 42.0f, 38, i + 1, ui_color_primary(), steps[i]);
+    ui_text_center(0, UI_TOP_W, 212, 0.4f, ui_color_muted(), "Keys: A connect, X address, Y token, L scan QR, START exit");
+    ui_text_center(0, UI_TOP_W, 226, 0.4f, ui_color_muted(), "Books are verified (size + SHA-256) before they appear.");
 }
 
 static void draw_bottom_intro(void)
 {
-    ui_text(14, 8, 0.6f, ui_color_ink(), "Welcome");
-    ui_text(14, 40, 0.45f, ui_color_muted(), "Next you enter your Kindle's address and");
-    ui_text(14, 58, 0.45f, ui_color_muted(), "its API token. Help explains how.");
+    ui_text(14, 6, 0.6f, ui_color_ink(), "Welcome");
+    ui_text_wrap(14, 40, 292, 0.45f, ui_color_muted(),
+                 "Next you add your Kindle's address and an API token. Tap Help to see how.");
     ui_button(12, 120, 296, 40, "A: Continue", 0.65f, UI_BTN_PRIMARY);
     ui_button(12, 172, 296, 30, "Y: Help", 0.55f, UI_BTN_OUTLINE);
 }
@@ -389,77 +417,95 @@ static void dismiss_intro(void)
     if (f) fclose(f);
 }
 
+/* A 3 px arrow along y with a round head at x1; points right when x1 > x0. */
+static void arrow_h(float x0, float x1, float y)
+{
+    float d = x1 > x0 ? 1.0f : -1.0f;
+    u32 c = ui_color_primary();
+    ui_line(x0, y, x1, y, 3, c);
+    ui_line(x1, y, x1 - d * 6, y - 5, 3, c);
+    ui_line(x1, y, x1 - d * 6, y + 5, 3, c);
+    ui_circle(x1, y, 1.5f, c);
+}
+
 static void draw_top(void)
 {
-    if (g_help) { draw_top_safety(); return; }
+    if (g_help) {
+        if (g_help_safety) draw_top_safety();
+        else draw_top_howto();
+        return;
+    }
     if (g_intro) { draw_top_intro(); return; }
-    ui_select_top();
-    ui_clear(ui_color_bg());
-    ui_rect(0, 0, UI_TOP_W, 32, ui_color_primary());
-    ui_logo(14, 8, 32, ui_color_card(), ui_color_tint());
-    ui_text(56, 4, 0.7f, ui_color_card(), "Book Bridge");
+    top_header("Book Bridge");
     bool wifi = bb_platform_wifi_connected();
-    ui_round_rect(282, 5, 112, 22, 11, ui_color_tint());
-    ui_icon_wifi(292, 11, wifi ? ui_color_primary() : ui_color_muted());
-    ui_text(312, 8, 0.4f, ui_color_primary(), wifi ? "Wi-Fi connected" : "No Wi-Fi");
+    const char *wl = wifi ? "Wi-Fi connected" : "No Wi-Fi";
+    float pw = ui_pill_w(0.4f, wl, 18);
+    ui_pill(388 - pw, 5, 22, 0.4f, wl, ui_color_tint(), ui_color_primary(), 18);
+    ui_icon_wifi(388 - pw + 8, 11, wifi, wifi ? ui_color_primary() : ui_color_muted());
 
     draw_kindle(70, 38);
-    if (!g_status[0]) ui_text_center(54, 96, 136, 0.5f, ui_color_ink(), "Kindle"); /* the status takes this space */
-    ui_line(150, 84, 186, 84, 3, ui_color_primary()); /* books go both ways */
-    ui_line(186, 84, 180, 79, 3, ui_color_primary());
-    ui_line(186, 84, 180, 89, 3, ui_color_primary());
-    ui_line(214, 104, 178, 104, 3, ui_color_primary());
-    ui_line(178, 104, 184, 99, 3, ui_color_primary());
-    ui_line(178, 104, 184, 109, 3, ui_color_primary());
-    ui_icon_wifi(173, 58, ui_color_primary());
     draw_3ds(240, 38);
-    if (!g_status[0]) ui_text_center(240, 120, 136, 0.5f, ui_color_ink(), "3DS");
-
-    if (g_status[0]) /* up to ~160 characters on two lines, between the pictures and the step cards */
-        ui_text_wrap(10, 141, 380, 0.38f, g_status_is_error ? ui_color_danger() : ui_color_primary(), g_status);
-    step_card(8, 1, "Start the server on", "your Kindle", "KOReader > ZenFM");
-    step_card(138, 2, "Scan or enter its", "address and token", "Turn on HTTP mode");
+    /* books go both ways: the pair is centred between the devices (x 134..240) and on their middle (y 85) */
+    ui_icon_wifi(180, 63, true, ui_color_primary());
+    arrow_h(169, 205, 85);
+    arrow_h(205, 169, 103);
+    if (g_status[0]) { /* two lines between the pictures and the step cards; it replaces the labels */
+        char st[152];
+        snprintf(st, sizeof st, "%s", g_status);
+        ui_text_wrap(14, 139, 372, 0.38f, g_status_is_error ? ui_color_danger() : ui_color_primary(), st);
+    } else {
+        ui_text_center(54, 96, 136, 0.5f, ui_color_ink(), "Kindle");
+        ui_text_center(240, 120, 136, 0.5f, ui_color_ink(), "3DS");
+    }
+    step_card(8, 1, "Start ZenFM on", "your Kindle", "KOReader > ZenFM");
+    step_card(138, 2, "Add its address", "and token", "Turn on HTTP mode");
     step_card(268, 3, "Tap Connect", NULL, "Send, move, delete");
-    ui_text_center(0, UI_TOP_W, 224, 0.4f, ui_color_muted(), "Works with DRM-free books only (EPUB, PDF, MOBI)");
+    ui_text_center(0, UI_TOP_W, 222, 0.4f, ui_color_muted(), "Works with DRM-free books only (EPUB, PDF, MOBI)");
 }
 
 static void draw_bottom_main(void)
 {
-    char host[64] = "";
+    char host[64] = "", port[24];
     host_of(g_cfg.base_url, host, sizeof host);
+    snprintf(port, sizeof port, "port %s", DEFAULT_PORT);
+    float port_w = ui_text_width(0.42f, port);
     ui_text(14, 4, 0.45f, ui_color_muted(), "Kindle address");
     ui_card(12, 22, 224, 32, ui_color_card(), ui_color_primary());
-    ui_text(24, 27, 0.65f, ui_color_ink(), host[0] ? host : "(not set)");
-    ui_text_right(226, 32, 0.42f, ui_color_muted(), "port " DEFAULT_PORT);
+    if (host[0]) ui_text_fit(24, 38 - 15.5f * 0.65f, 0.65f, ui_color_ink(), host, 226 - port_w - 10 - 24);
+    else ui_text(24, 38 - 15.5f * 0.65f, 0.65f, ui_color_warn(), "(not set)");
+    ui_text_right(226, 38 - 15.5f * 0.42f, 0.42f, ui_color_muted(), port);
     ui_card(242, 22, 66, 32, ui_color_tint(), ui_color_primary());
-    ui_text_center(242, 66, 30, 0.5f, ui_color_primary(), "Edit");
+    ui_text_center_v(242, 66, 38, 0.5f, ui_color_primary(), "Edit");
 
     ui_card(12, 60, 296, 26, ui_color_card(), ui_color_line());
-    ui_text(22, 65, 0.5f, ui_color_ink(), g_cfg.token[0] ? "API token  ************" : "API token  (not set)");
-    ui_text_right(298, 65, 0.5f, ui_color_primary(), "Change >");
+    ui_text_vcenter(22, 73, 0.5f, g_cfg.token[0] ? ui_color_ink() : ui_color_warn(),
+                    g_cfg.token[0] ? "API token  ************" : "API token  (not set)");
+    edit_link(298, 73);
 
-    ui_text(14, 89, 0.42f, ui_color_muted(), "Recent connections");
+    ui_text(14, 88, 0.42f, ui_color_muted(), "Recent connections");
     conn_row rows[1 + BB_MAX_RECENT];
     int n = conn_rows(rows);
     for (int i = 0; i < n; i++) {
-        float y = ROW_Y0 + (float)i * ROW_PITCH;
-        ui_card(12, y, 296, ROW_H, rows[i].active ? ui_color_tint() : ui_color_card(),
-                rows[i].active ? ui_color_primary() : ui_color_line());
-        ui_circle(30, y + 12, 8, rows[i].active ? ui_color_primary() : ui_color_muted());
-        ui_circle(30, y + 12, 6, rows[i].active ? ui_color_primary() : ui_color_card());
-        if (rows[i].active) ui_icon_check(30, y + 12, 4, ui_color_card());
-        char nm[BB_NAME_LEN + 4], h[64];
-        snprintf(nm, sizeof nm, "%s", rows[i].name);
+        float y = ROW_Y0 + (float)i * ROW_PITCH, cy = y + ROW_H / 2.0f;
+        bool on = rows[i].active;
+        ui_card(12, y, 296, ROW_H, on ? ui_color_tint() : ui_color_card(), on ? ui_color_primary() : ui_color_line());
+        ui_circle(30, cy, 7, on ? ui_color_primary() : ui_color_muted());
+        ui_circle(30, cy, 5, on ? ui_color_primary() : ui_color_card());
+        if (on) ui_icon_check(30, cy, 3.5f, ui_color_card());
+        char h[64];
         host_of(rows[i].url, h, sizeof h);
-        ui_text(46, y + 4, 0.5f, ui_color_ink(), nm);
-        ui_text_right(298, y + 6, 0.42f, ui_color_muted(), h);
+        float hw = ui_text_width(0.42f, h);
+        if (hw > 120) hw = 120;
+        ui_text_fit(298 - hw, cy - 15.5f * 0.42f, 0.42f, ui_color_muted(), h, hw);
+        ui_text_fit(46, cy - 15.5f * 0.5f, 0.5f, ui_color_ink(), rows[i].name, 298 - hw - 8 - 46);
     }
-    if (n == 0) ui_text(14, 118, 0.45f, ui_color_muted(), "No Kindle yet: tap Edit to add one.");
+    if (n == 0) ui_text(14, 110, 0.45f, ui_color_muted(), "No Kindle yet: tap Scan QR or Edit.");
 
-    ui_button(12, CONNECT_Y, 296, CONNECT_H, "Connect", 0.65f, UI_BTN_PRIMARY);
-    ui_button(12, FOOT_Y, 84, FOOT_H, "Help", 0.42f, UI_BTN_OUTLINE);
-    ui_button(104, FOOT_Y, 112, FOOT_H, "Scan QR", 0.42f, UI_BTN_OUTLINE);
-    ui_button(224, FOOT_Y, 84, FOOT_H, "Exit", 0.42f, UI_BTN_OUTLINE);
+    bool ready = g_cfg.base_url[0] && g_cfg.token[0]; /* when not ready, a tap still explains what is missing */
+    ui_button(12, CONNECT_Y, 296, CONNECT_H, "Connect", 0.65f, ready ? UI_BTN_PRIMARY : UI_BTN_OFF);
+    ui_button(12, FOOT_Y, 84, FOOT_H, "Help", 0.45f, UI_BTN_OUTLINE);
+    ui_button(104, FOOT_Y, 112, FOOT_H, "Scan QR", 0.45f, UI_BTN_OUTLINE);
+    ui_button(224, FOOT_Y, 84, FOOT_H, "Exit", 0.45f, UI_BTN_OUTLINE);
 }
 
 static void draw_bottom_help(void)
@@ -467,15 +513,15 @@ static void draw_bottom_help(void)
     ui_text(14, 6, 0.6f, ui_color_ink(), "Help & settings");
     ui_text(14, 30, 0.42f, ui_color_muted(), "Kindle folder shown first");
     ui_card(12, 44, 296, 24, ui_color_card(), ui_color_line());
-    ui_text(22, 48, 0.45f, ui_color_ink(), g_cfg.kindle_dir);
-    ui_text_right(298, 48, 0.45f, ui_color_primary(), "Edit >");
+    ui_text_fit(22, 56 - 15.5f * 0.45f, 0.45f, ui_color_ink(), g_cfg.kindle_dir, 228);
+    edit_link(298, 56);
+    const char *books = strncmp(g_cfg.books_dir, "sdmc:/", 6) == 0 ? g_cfg.books_dir + 6 : g_cfg.books_dir;
     ui_text(14, 74, 0.42f, ui_color_muted(), "3DS books folder (where 3DSlibris looks)");
     ui_card(12, 88, 296, 24, ui_color_card(), ui_color_line());
-    ui_text(22, 92, 0.42f, ui_color_ink(), g_cfg.books_dir);
-    ui_text_right(298, 92, 0.45f, ui_color_primary(), "Edit >");
-    ui_button(12, 122, 296, 26, "Get a token by pairing with the ZenFM password", 0.4f, UI_BTN_OUTLINE);
-    ui_text(14, 156, 0.38f, ui_color_muted(), "Buttons: A connect, X address, Y token, L scan QR, START exit.");
-    ui_text(14, 170, 0.38f, ui_color_muted(), "Books are verified (size + SHA-256) before they appear.");
+    ui_text_fit(22, 100 - 15.5f * 0.45f, 0.45f, ui_color_ink(), books, 228);
+    edit_link(298, 100);
+    ui_button(12, 120, 296, 26, "Get a token with the ZenFM password", 0.42f, UI_BTN_OUTLINE);
+    ui_button(12, 154, 296, 26, g_help_safety ? "Show how to connect" : "Show safety notes", 0.42f, UI_BTN_OUTLINE);
     ui_button(12, 200, 296, 30, "Close", 0.6f, UI_BTN_PRIMARY);
 }
 
@@ -497,7 +543,8 @@ static void tap_help(int x, int y)
 {
     if (ui_in(x, y, 12, 44, 296, 24)) action_edit_folder(true);
     else if (ui_in(x, y, 12, 88, 296, 24)) action_edit_folder(false);
-    else if (ui_in(x, y, 12, 122, 296, 26)) action_pair();
+    else if (ui_in(x, y, 12, 120, 296, 26)) action_pair();
+    else if (ui_in(x, y, 12, 154, 296, 26)) g_help_safety = !g_help_safety;
     else if (ui_in(x, y, 12, 200, 296, 30)) g_help = false;
 }
 
@@ -552,6 +599,7 @@ int main(void)
         if (down & KEY_SELECT) g_help = !g_help;
         if (g_help) {
             if (down & KEY_B) g_help = false;
+            if (down & (KEY_L | KEY_R)) g_help_safety = !g_help_safety;
         } else if (g_intro) {
             if (down & KEY_A) dismiss_intro();
             if (down & KEY_Y) g_help = true;

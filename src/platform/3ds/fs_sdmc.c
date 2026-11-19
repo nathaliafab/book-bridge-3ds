@@ -126,3 +126,9 @@ bb_status bb_platform_list_dir(const char *dir, bb_entry_list *out)
     closedir(d);
     return r == BB_ERR_TOO_BIG ? BB_OK : r; /* list->truncated is already set */
 }
+
+int64_t bb_platform_mtime(const char *path)
+{
+    struct stat st;
+    return (path && stat(path, &st) == 0) ? (int64_t)st.st_mtime : -1;
+}

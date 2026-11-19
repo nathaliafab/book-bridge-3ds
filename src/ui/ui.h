@@ -36,6 +36,18 @@ float ui_text_width(float scale, const char *text);
 void ui_text_center(float x, float w, float y, float scale, u32 rgba, const char *text);
 void ui_text_right(float right_x, float y, float scale, u32 rgba, const char *text);
 void ui_text_wrap(float x, float y, float wrap_w, float scale, u32 rgba, const char *text);
+/* Like ui_text, but cut with "..." so it is never wider than max_px (measured, not counted in characters).
+ * ui_text_fit_start keeps the END of the text instead ("...Downloads/books"): right for paths. */
+void ui_text_fit(float x, float y, float scale, u32 rgba, const char *text, float max_px);
+void ui_text_fit_start(float x, float y, float scale, u32 rgba, const char *text, float max_px);
+/* cy is the vertical centre of the line: use this instead of guessing a top y inside pills and buttons. */
+void ui_text_vcenter(float x, float cy, float scale, u32 rgba, const char *text);
+void ui_text_center_v(float x, float w, float cy, float scale, u32 rgba, const char *text);
+
+/* Pill sized to its text; lead = extra room on the left for an icon. ui_pill_w gives the width first,
+ * for right-aligned pills. */
+float ui_pill_w(float scale, const char *text, float lead);
+void ui_pill(float x, float y, float h, float scale, const char *text, u32 fill, u32 ink, float lead);
 
 /* The Book Bridge arch logo. size = width in pixels (the logo is about 0.46 x size tall). */
 void ui_logo(float x, float y, float size, u32 left, u32 right);
@@ -45,7 +57,10 @@ void ui_icon_check(float cx, float cy, float s, u32 rgba);
 void ui_icon_cross(float cx, float cy, float s, u32 rgba);
 void ui_icon_arrow(float cx, float cy, float s, bool down, u32 rgba);
 void ui_icon_clock(float cx, float cy, float s, u32 rgba);
-void ui_icon_wifi(float x, float y, u32 rgba); /* three signal bars, 14x10 px */
+void ui_icon_wifi(float x, float y, bool on, u32 rgba); /* arcs and a dot, 14x10 px; slashed when !on */
+void ui_icon_alert(float cx, float cy, float r, u32 rgba); /* ring with an exclamation mark */
+void ui_icon_chevron(float cx, float cy, float s, bool right, u32 rgba);
+void ui_icon_folder(float x, float y, float w, u32 rgba); /* w wide, 0.75 w tall */
 
 /* buttons: pill-shaped, label centred; tap areas are tested with ui_in() using the same numbers */
 typedef enum ui_btn { UI_BTN_PRIMARY, UI_BTN_OUTLINE, UI_BTN_DANGER, UI_BTN_DANGER_OUTLINE, UI_BTN_OFF } ui_btn;

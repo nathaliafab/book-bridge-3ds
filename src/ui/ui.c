@@ -3,6 +3,7 @@
 
 #include <citro2d.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static C3D_RenderTarget *g_top, *g_bottom, *g_current;
@@ -97,6 +98,8 @@ void ui_card(float x, float y, float w, float h, u32 fill, u32 line)
     ui_round_rect(x + 2, y + 2, w - 4, h - 4, 5.0f, fill);
 }
 
+static void fit_px(char *out, size_t n, const char *s, float scale, float max_px, bool keep_end);
+
 void ui_button(float x, float y, float w, float h, const char *label, float scale, ui_btn style)
 {
     u32 fill = ui_color_card(), line = 0, ink = ui_color_ink();
@@ -110,7 +113,9 @@ void ui_button(float x, float y, float w, float h, const char *label, float scal
     }
     ui_round_rect(x, y, w, h, h / 2, outlined ? line : fill);
     if (outlined) ui_round_rect(x + 2, y + 2, w - 4, h - 4, h / 2 - 2, fill);
-    ui_text_center(x, w, y + h / 2 - 8 * scale / 0.5f, scale, ink, label);
+    char buf[96];
+    fit_px(buf, sizeof buf, label, scale, w - 12, false);
+    ui_text_center_v(x, w, y + h / 2, scale, ink, buf);
 }
 
 /* ---- text ---- */
@@ -151,18 +156,100 @@ void ui_text_wrap(float x, float y, float wrap_w, float scale, u32 rgba, const c
     C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, x, y, nz(), scale, scale, rgba, wrap_w);
 }
 
+#define FIT_MAX 320 /* longest text (in characters) fit_px looks at */
+
+static size_t u8_next(const char *s, size_t i)
+{
+    i++;
+    while (s[i] && ((unsigned char)s[i] & 0xC0) == 0x80) i++;
+    return i;
+}
+
+/* The first (or, with keep_end, last) k of nc characters of s, with "..." where text was cut. */
+static void fit_build(char *out, size_t n, const char *s, const size_t *off, size_t nc, size_t k, bool keep_end)
+{
+    if (k >= nc) snprintf(out, n, "%.*s", (int)off[nc], s);
+    else if (!keep_end) snprintf(out, n, "%.*s...", (int)off[k], s);
+    else snprintf(out, n, "...%.*s", (int)(off[nc] - off[nc - k]), s + off[nc - k]);
+}
+
+/* Copies s into out, cut so that it is at most max_px wide at this scale. */
+static void fit_px(char *out, size_t n, const char *s, float scale, float max_px, bool keep_end)
+{
+    size_t off[FIT_MAX + 1], nc = 0, i = 0;
+    while (s[i] && nc < FIT_MAX) {
+        off[nc++] = i;
+        i = u8_next(s, i);
+    }
+    off[nc] = i;
+    fit_build(out, n, s, off, nc, nc, keep_end);
+    if (nc == 0 || ui_text_width(scale, out) <= max_px) return;
+    size_t lo = 0, hi = nc - 1; /* largest k whose cut text still fits; k = 0 is just "..." */
+    while (lo < hi) {
+        size_t mid = (lo + hi + 1) / 2;
+        fit_build(out, n, s, off, nc, mid, keep_end);
+        if (ui_text_width(scale, out) <= max_px) lo = mid;
+        else hi = mid - 1;
+    }
+    fit_build(out, n, s, off, nc, lo, keep_end);
+}
+
+void ui_text_fit(float x, float y, float scale, u32 rgba, const char *text, float max_px)
+{
+    char buf[FIT_MAX * 4 + 8];
+    fit_px(buf, sizeof buf, text, scale, max_px, false);
+    ui_text(x, y, scale, rgba, buf);
+}
+
+void ui_text_fit_start(float x, float y, float scale, u32 rgba, const char *text, float max_px)
+{
+    char buf[FIT_MAX * 4 + 8];
+    fit_px(buf, sizeof buf, text, scale, max_px, true);
+    ui_text(x, y, scale, rgba, buf);
+}
+
+void ui_text_vcenter(float x, float cy, float scale, u32 rgba, const char *text)
+{
+    ui_text(x, cy - 15.5f * scale, scale, rgba, text);
+}
+
+void ui_text_center_v(float x, float w, float cy, float scale, u32 rgba, const char *text)
+{
+    ui_text_center(x, w, cy - 15.5f * scale, scale, rgba, text);
+}
+
+float ui_pill_w(float scale, const char *text, float lead)
+{
+    return lead + ui_text_width(scale, text) + 16.0f;
+}
+
+void ui_pill(float x, float y, float h, float scale, const char *text, u32 fill, u32 ink, float lead)
+{
+    ui_round_rect(x, y, ui_pill_w(scale, text, lead), h, h / 2, fill);
+    ui_text_vcenter(x + lead + 8.0f, y + h / 2, scale, ink, text);
+}
+
 /* ---- icons ---- */
+
+/* The small circles at the ends and joints round off the 2 px lines, which would otherwise leave notches. */
 
 void ui_icon_check(float cx, float cy, float s, u32 rgba)
 {
     ui_line(cx - s, cy, cx - s / 3, cy + s * 0.7f, 2.0f, rgba);
     ui_line(cx - s / 3, cy + s * 0.7f, cx + s, cy - s * 0.7f, 2.0f, rgba);
+    ui_circle(cx - s, cy, 1.0f, rgba);
+    ui_circle(cx - s / 3, cy + s * 0.7f, 1.0f, rgba);
+    ui_circle(cx + s, cy - s * 0.7f, 1.0f, rgba);
 }
 
 void ui_icon_cross(float cx, float cy, float s, u32 rgba)
 {
     ui_line(cx - s, cy - s, cx + s, cy + s, 2.0f, rgba);
     ui_line(cx - s, cy + s, cx + s, cy - s, 2.0f, rgba);
+    ui_circle(cx - s, cy - s, 1.0f, rgba);
+    ui_circle(cx + s, cy + s, 1.0f, rgba);
+    ui_circle(cx - s, cy + s, 1.0f, rgba);
+    ui_circle(cx + s, cy - s, 1.0f, rgba);
 }
 
 void ui_icon_arrow(float cx, float cy, float s, bool down, u32 rgba)
@@ -171,6 +258,9 @@ void ui_icon_arrow(float cx, float cy, float s, bool down, u32 rgba)
     ui_line(cx, cy - s * d, cx, cy + s * d, 2.0f, rgba);
     ui_line(cx, cy + s * d, cx - s * 0.7f, cy + s * 0.2f * d, 2.0f, rgba);
     ui_line(cx, cy + s * d, cx + s * 0.7f, cy + s * 0.2f * d, 2.0f, rgba);
+    ui_circle(cx, cy + s * d, 1.0f, rgba);
+    ui_circle(cx - s * 0.7f, cy + s * 0.2f * d, 1.0f, rgba);
+    ui_circle(cx + s * 0.7f, cy + s * 0.2f * d, 1.0f, rgba);
 }
 
 void ui_icon_clock(float cx, float cy, float s, u32 rgba)
@@ -181,11 +271,45 @@ void ui_icon_clock(float cx, float cy, float s, u32 rgba)
     ui_line(cx, cy, cx + s * 0.5f, cy, 1.5f, rgba);
 }
 
-void ui_icon_wifi(float x, float y, u32 rgba)
+void ui_icon_wifi(float x, float y, bool on, u32 rgba)
 {
-    ui_rect(x, y + 6, 3, 4, rgba);
-    ui_rect(x + 5, y + 3, 3, 7, rgba);
-    ui_rect(x + 10, y, 3, 10, rgba);
+    static const float radius[3] = {3.5f, 6.0f, 8.5f};
+    const float cx = x + 7.0f, by = y + 9.0f; /* the dot; the arcs open upwards from it */
+    for (int r = 0; r < 3; r++) {
+        float px = 0, py = 0;
+        for (int i = 0; i <= 4; i++) {
+            float a = (-45.0f + 22.5f * (float)i) * 3.14159265f / 180.0f;
+            float X = cx + radius[r] * sinf(a), Y = by - radius[r] * cosf(a);
+            if (i > 0) ui_line(px, py, X, Y, 1.6f, rgba);
+            px = X;
+            py = Y;
+        }
+    }
+    ui_circle(cx, by, 1.4f, rgba);
+    if (!on) ui_line(x + 1, y + 1, x + 13, y + 10, 2.0f, ui_color_danger());
+}
+
+void ui_icon_alert(float cx, float cy, float r, u32 rgba)
+{
+    ui_circle(cx, cy, r, rgba);
+    ui_circle(cx, cy, r - 2, ui_color_card());
+    ui_line(cx, cy - r * 0.55f, cx, cy + r * 0.1f, 2.0f, rgba);
+    ui_circle(cx, cy + r * 0.5f, 1.3f, rgba);
+}
+
+void ui_icon_chevron(float cx, float cy, float s, bool right, u32 rgba)
+{
+    float d = right ? 1.0f : -1.0f;
+    ui_line(cx - d * s * 0.5f, cy - s, cx + d * s * 0.5f, cy, 2.0f, rgba);
+    ui_line(cx + d * s * 0.5f, cy, cx - d * s * 0.5f, cy + s, 2.0f, rgba);
+    ui_circle(cx + d * s * 0.5f, cy, 1.0f, rgba);
+}
+
+void ui_icon_folder(float x, float y, float w, u32 rgba)
+{
+    float h = w * 0.75f;
+    ui_round_rect(x, y, w * 0.42f, h * 0.3f, 2.0f, rgba);      /* tab */
+    ui_round_rect(x, y + h * 0.15f, w, h * 0.85f, 3.0f, rgba); /* body */
 }
 
 /* ---- logo ---- */

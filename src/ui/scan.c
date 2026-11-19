@@ -2,8 +2,8 @@
  *
  * QR scanning screen. The outer camera delivers 400x240 RGB565 frames; every second frame goes to
  * the decoder in src/core/qr.c. The preview is a grey grid of 4 px cells (100x60), enough to aim.
- * The bottom screen shows frame counters, so a camera that does not deliver frames can be told
- * apart from a code that is not recognised.
+ * If no frame arrives for 3 s the bottom screen shows the camera error code, so a camera that does
+ * not deliver frames can be told apart from a code that is not recognised.
  */
 #include "scan.h"
 
@@ -23,6 +23,7 @@ typedef struct stats {
     unsigned frames;   /* frames received */
     unsigned restarts; /* times the camera reported a lost buffer and was restarted */
     Result rc;         /* last CAMU_SetReceiving result */
+    u64 t0;            /* when the scan started (ms), to tell "still starting" from "no frames" */
 } stats;
 
 static bool camera_start(u32 *max_bytes)
@@ -71,9 +72,9 @@ static void draw(const uint16_t *frame, bool have_frame, const stats *st)
     } else {
         ui_text_center(0, CAM_W, 100, 0.6f, ui_rgb(0xD7, 0xF3, 0xEA), "Starting the camera...");
     }
-    /* viewfinder corners */
+    /* viewfinder corners: a square, because QR codes are square */
     u32 mint = ui_color_tint();
-    const float x0 = 90, y0 = 30, x1 = 310, y1 = 190, k = 28;
+    const float x0 = 120, y0 = 24, x1 = 280, y1 = 184, k = 28;
     ui_line(x0, y0, x0 + k, y0, 4, mint); ui_line(x0, y0, x0, y0 + k, 4, mint);
     ui_line(x1, y0, x1 - k, y0, 4, mint); ui_line(x1, y0, x1, y0 + k, 4, mint);
     ui_line(x0, y1, x0 + k, y1, 4, mint); ui_line(x0, y1, x0, y1 - k, 4, mint);
@@ -83,17 +84,21 @@ static void draw(const uint16_t *frame, bool have_frame, const stats *st)
 
     ui_select_bottom();
     ui_clear(ui_color_bg());
-    ui_text(14, 8, 0.6f, ui_color_ink(), "Scan QR code");
+    ui_text(14, 6, 0.6f, ui_color_ink(), "Scan QR code");
     ui_text(14, 40, 0.45f, ui_color_ink(), "On the Kindle, open ZenFM and show the");
     ui_text(14, 58, 0.45f, ui_color_ink(), "QR code with its address. Hold the 3DS");
     ui_text(14, 76, 0.45f, ui_color_ink(), "20-30 cm away and keep it steady.");
     ui_text(14, 110, 0.42f, ui_color_muted(), "The code only carries the address.");
     ui_text(14, 126, 0.42f, ui_color_muted(), "You still enter the API token yourself.");
-    ui_text(14, 156, 0.45f, ui_color_primary(), have_frame ? "Looking for a QR code..." : "Starting the camera...");
-    char diag[80];
-    snprintf(diag, sizeof diag, "frames %u  restarts %u  cam 0x%08X", st->frames, st->restarts, (unsigned)st->rc);
-    ui_text(14, 176, 0.36f, ui_color_muted(), diag);
-    ui_button(12, 196, 296, 30, "Cancel", 0.55f, UI_BTN_OUTLINE);
+    /* the top screen already says "Starting the camera..." until the first frame arrives */
+    if (have_frame) ui_text(14, 156, 0.45f, ui_color_primary(), "Looking for a QR code...");
+    /* camera diagnostics only when something is wrong: no frame after 3 s */
+    if (st->frames == 0 && osGetTime() - st->t0 > 3000) {
+        char diag[80];
+        snprintf(diag, sizeof diag, "No image from the camera (error 0x%08X).", (unsigned)st->rc);
+        ui_text_fit(14, 176, 0.38f, ui_color_danger(), diag, 292);
+    }
+    ui_button(12, 196, 296, 30, "B: Cancel", 0.55f, UI_BTN_OUTLINE);
     ui_frame_end();
 }
 
@@ -109,7 +114,7 @@ scan_result scan_qr(char *text, size_t text_size)
     }
 
     scan_result res = SCAN_CANCELLED;
-    stats st = {0, 0, 0};
+    stats st = {0, 0, 0, osGetTime()};
     bool have_frame = false;
     Handle ev = 0;
     bool pending = false; /* a receive into frame[] is in flight */

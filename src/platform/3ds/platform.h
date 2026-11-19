@@ -35,6 +35,9 @@ void bb_exit_log(const char *msg); /* appends one line to sdmc:/3ds/bookbridge/e
 /* Lists one SD folder (no recursion, skips dot files). entry.path is the full sdmc:/ path. */
 bb_status bb_platform_list_dir(const char *dir, bb_entry_list *out);
 
+/* Last-modified time of an SD file or folder (seconds), -1 if it cannot be read. */
+int64_t bb_platform_mtime(const char *path);
+
 /* System software keyboard. Returns false if the user cancelled. */
 bool bb_platform_keyboard(const char *hint, const char *initial, bool password, char *out,
                           size_t out_size);
