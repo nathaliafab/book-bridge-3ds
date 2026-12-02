@@ -7,7 +7,6 @@
 > this is kind of niche, but: if you have a **jailbroken Kindle** *and* a **hacked Nintendo 3DS**,
 > and you'd like a book that lives on one to show up on the other, without a computer in the
 > middle, this is for you.
-> _**Note:** Built with the help of Claude (Anthropic) for C/3DS boilerplate, debugging, and iteration._
 
 Book Bridge is a 3DS homebrew app that transfers DRM-free books between a Kindle and a 3DS over your local Wi-Fi. You can browse your Kindle library from the 3DS, download, send, move, or delete books, and carry over your EPUB reading position along the way.
 
@@ -66,6 +65,8 @@ docker compose run --rm builder make -C tests test
 ```
 
 ## Credits & Legal
+
+Built with the help of Claude (Anthropic) for C/3DS boilerplate, debugging, and iteration.
 
 Vendors [cJSON](https://github.com/DaveGamble/cJSON) (MIT) and [quirc](https://github.com/dlbeer/quirc) v1.2 (ISC) in `third_party/`.
 
