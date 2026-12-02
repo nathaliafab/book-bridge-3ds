@@ -309,6 +309,46 @@ static void test_recent(void)
     CHECK_STR(back.base_url, c.base_url);
 }
 
+static void test_pin(void)
+{
+    static const char PIN_A[] = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="; /* base64 of 32 bytes */
+    static const char PIN_B[] = "n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=";
+    CHECK(bb_pin_is_valid(""));
+    CHECK(bb_pin_is_valid(PIN_A));
+    CHECK(!bb_pin_is_valid("short"));
+    CHECK(!bb_pin_is_valid("47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFUx")); /* no '=' padding */
+    CHECK(!bb_pin_is_valid("47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSu\x01="));  /* control character */
+
+    bb_config c = good();
+    strcpy(c.base_url, "https://192.168.0.42:54321");
+    strcpy(c.pin, PIN_A);
+    CHECK_INT(bb_config_validate(&c, false), BB_OK);
+    char json[BB_CONFIG_MAX_BYTES];
+    bb_config back;
+    CHECK_INT(bb_config_serialize(&c, json, sizeof json), BB_OK);
+    CHECK_INT(bb_config_parse(json, strlen(json), false, &back), BB_OK);
+    CHECK_STR(back.pin, PIN_A);
+
+    bb_config bad = c; /* a malformed pin must never load: it would silently weaken the check */
+    strcpy(bad.pin, "not-a-pin");
+    CHECK_INT(bb_config_validate(&bad, false), BB_ERR_INVALID_ARG);
+
+    /* the pin travels with its Kindle through stash / switch */
+    bb_config_stash_active(&c);
+    CHECK_STR(c.pin, "");
+    CHECK_STR(c.recent[0].pin, PIN_A);
+    strcpy(c.base_url, "https://192.168.0.57:54321");
+    strcpy(c.token, "zfm_pat_SECONDSECONDSECOND02");
+    strcpy(c.pin, PIN_B);
+    CHECK_INT(bb_config_use_recent(&c, 0), BB_OK);
+    CHECK_STR(c.pin, PIN_A);
+    CHECK_STR(c.recent[0].pin, PIN_B);
+    CHECK_INT(bb_config_serialize(&c, json, sizeof json), BB_OK);
+    CHECK_INT(bb_config_parse(json, strlen(json), false, &back), BB_OK);
+    CHECK_STR(back.pin, PIN_A);
+    CHECK_STR(back.recent[0].pin, PIN_B);
+}
+
 int main(void)
 {
     RUN(test_simple_parsers);
@@ -317,5 +357,6 @@ int main(void)
     RUN(test_builders);
     RUN(test_config);
     RUN(test_recent);
+    RUN(test_pin);
     return TEST_RESULT();
 }

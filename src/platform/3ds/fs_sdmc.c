@@ -120,7 +120,7 @@ bb_status bb_platform_list_dir(const char *dir, bb_entry_list *out)
         struct stat st;
         if (stat(path, &st) != 0) continue;
         r = bb_entry_list_push(out, de->d_name, path, S_ISDIR(st.st_mode) ? BB_ENTRY_DIR : BB_ENTRY_FILE,
-                               (int64_t)st.st_size, NULL, false);
+                               (int64_t)st.st_size);
         if (r != BB_OK) break;
     }
     closedir(d);

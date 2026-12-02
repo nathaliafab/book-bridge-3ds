@@ -11,7 +11,7 @@
 
 Book Bridge is a 3DS homebrew app that transfers DRM-free books between a Kindle and a 3DS over your local Wi-Fi. You can browse your Kindle library from the 3DS, download, send, move, or delete books, and carry over your EPUB reading position along the way.
 
-Books land where [3DSlibris](https://github.com/RigleGit/3dslibris) reads them (`sdmc:/3ds/3dslibris/book/` or its `books/` subfolder), talking directly to the HTTP API of the [ZenFM](https://github.com/xZenLabs/zen-fm) KOReader plugin.
+Books land where [3DSlibris](https://github.com/RigleGit/3dslibris) reads them (`sdmc:/3ds/3dslibris/book/` or its `books/` subfolder), talking directly to the HTTPS API of the [ZenFM](https://github.com/xZenLabs/zen-fm) KOReader plugin.
 
 ## Requirements & Limitations
 
@@ -23,13 +23,13 @@ Books land where [3DSlibris](https://github.com/RigleGit/3dslibris) reads them (
 
 ## Usage
 
-1. **On Kindle:** Open KOReader → File browser → **ZenFM**, enable **HTTP mode**, and generate an API token (or use pairing).
-2. **On 3DS:** Tap **Scan QR** (or enter the Kindle IP and token manually) and hit **Connect**.
+1. **On Kindle:** Open KOReader → File browser → **ZenFM**, start the server (HTTPS is its default), and generate an API token (or use pairing).
+2. **On 3DS:** Tap **Scan QR** (or enter the Kindle IP and token manually) and hit **Connect**. The first time over HTTPS you confirm the Kindle's certificate fingerprint.
 3. **Transfer:** Switch between the **Kindle** and **3DS** tabs to copy, move, or delete books. Folder paths and password pairing can be configured under **Help**.
 
 **Controls (Touch also works everywhere)**
 * **D-Pad:** Navigate | **A:** Copy / Confirm | **X:** Move | **Y:** Delete
-* **L / R:** Switch tabs (**L** also opens QR scanner on the connect screen)
+* **L / R:** Switch tabs (**L** also opens QR scanner on the connect screen) | **Reload** button: fetch both lists again
 * **B:** Parent folder / Hold to cancel queue | **SELECT:** Back / Help | **START:** Quit
 
 ### EPUB Reading Progress
@@ -42,13 +42,19 @@ When copying or moving an EPUB, you can choose **With progress** or **Book only*
 
 ## Safety & Troubleshooting
 
-* **Trusted networks only:** Traffic uses plain HTTP (restricted to private IPs), and your ZenFM token is stored unencrypted on the SD card (`sdmc:/3ds/bookbridge/config.json`). Revoke the token in ZenFM if you lose your SD card.
+* **HTTPS with a pinned certificate:** ZenFM's certificate is self-signed, so the first time you connect Book Bridge shows its fingerprint and asks you to trust it; from then on it refuses any other certificate. Only private IP addresses are accepted. If ZenFM is reset the certificate changes and you are asked again.
+* **Plain HTTP still works** (type `http://` before the address), but then the token and password travel unencrypted: use it on trusted networks only.
+* **Your token is encrypted on the SD card:** `sdmc:/3ds/bookbridge/config.json` is sealed with AES-256-GCM using a key tied to this console, so a copy of the card is unreadable elsewhere (add your Kindle again if you move to another 3DS). It does not protect against software running on the console itself. Revoke the token in ZenFM if you lose your console. A `config.json` from an older version is converted on first start.
 * **Permanent deletions:** Transfers are verified via size and SHA-256 before moves complete, and deleting from the Kindle also wipes its `.sdr` progress folder. Back up your library first.
-* **Connection issues?** Make sure the Kindle is awake, both devices are on the same 2.4 GHz network, ZenFM is running in **HTTP** (not HTTPS) mode, and your token hasn't expired.
+* **First HTTPS connection is slow:** the Kindle can take 10-40 seconds to answer the first time, so wait for the "Please wait" screen to finish.
+* **Connection issues?** Make sure the Kindle is awake, both devices are on the same 2.4 GHz network, ZenFM is running, your token hasn't expired, and (over HTTPS) the certificate is the one you trusted.
 
 ## Install & Build
 
-Download `bookbridge.3dsx` (recommended) or `bookbridge.cia` *(untested)* from [Releases](https://github.com/nathaliafab/book-bridge-3ds/releases) and copy the `.3dsx` to `sdmc:/3ds/`.
+Download `bookbridge.3dsx` or `bookbridge.cia` from [Releases](https://github.com/nathaliafab/book-bridge-3ds/releases).
+
+* **`.3dsx`:** copy it to `sdmc:/3ds/` and start it from the Homebrew Launcher.
+* **`.cia`:** install it with FBI (or similar); Book Bridge then appears on the HOME menu. To update, install the newer `.cia` over the old one.
 
 **Build with Docker**
 ```sh

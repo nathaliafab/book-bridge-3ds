@@ -98,3 +98,20 @@ void bb_sha256_to_hex(const uint8_t d[BB_SHA256_DIGEST_LEN], char out[BB_SHA256_
     }
     out[64] = '\0';
 }
+
+void bb_sha256_to_b64(const uint8_t d[BB_SHA256_DIGEST_LEN], char out[BB_SHA256_B64_LEN])
+{
+    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t o = 0;
+    for (size_t i = 0; i < BB_SHA256_DIGEST_LEN; i += 3) {
+        size_t left = BB_SHA256_DIGEST_LEN - i; /* 32 = 10 full groups + 2 bytes */
+        uint32_t v = (uint32_t)d[i] << 16;
+        if (left > 1) v |= (uint32_t)d[i + 1] << 8;
+        if (left > 2) v |= d[i + 2];
+        out[o++] = t[(v >> 18) & 63];
+        out[o++] = t[(v >> 12) & 63];
+        out[o++] = left > 1 ? t[(v >> 6) & 63] : '=';
+        out[o++] = left > 2 ? t[v & 63] : '=';
+    }
+    out[o] = '\0';
+}

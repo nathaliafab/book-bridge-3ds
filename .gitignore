@@ -10,11 +10,6 @@ tests/build/
 *.cia
 *.bnr
 
-# coverage
-*.gcda
-*.gcno
-*.gcov
-
 # SECRETS - never commit these
 config.json
 !tests/fixtures/*.json
@@ -22,11 +17,9 @@ config.json
 *.pat
 .env
 .env.*
-log.txt
 
 # editors / OS
 .vscode/
 .idea/
 *.swp
 .DS_Store
-__pycache__/

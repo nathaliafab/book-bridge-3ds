@@ -297,12 +297,7 @@ static bool skip_bytes(bb_fs *fs, void *h, uint64_t n)
     return true;
 }
 
-bb_status bb_dsl_epc_probe(bb_fs *fs, const char *epc_path, const char *title, uint32_t *pages)
-{
-    return bb_dsl_epc_probe_ex(fs, epc_path, title, pages, NULL);
-}
-
-bb_status bb_dsl_epc_probe_ex(bb_fs *fs, const char *epc_path, const char *title, uint32_t *pages,
+bb_status bb_dsl_epc_probe(bb_fs *fs, const char *epc_path, const char *title, uint32_t *pages,
                               uint32_t *version_out)
 {
     if (!fs || !epc_path || !title || !pages) return BB_ERR_INVALID_ARG;
@@ -608,7 +603,9 @@ bb_status bb_dsl_xml_set_page(const char *xml, size_t len, const char *file, con
     xml_esc(folder, ed, sizeof ed);
     memcpy(buf, xml, end);
     o = end;
-    o += (size_t)snprintf(buf + o, 4000, "\t<book file=\"%s\" folder=\"%s\" page=\"%s\">\n\t\t</book>\n\t", ef, ed, pg);
+    int w = snprintf(buf + o, 4000, "\t<book file=\"%s\" folder=\"%s\" page=\"%s\">\n\t\t</book>\n\t", ef, ed, pg);
+    if (w < 0 || w >= 4000) { free(buf); return BB_ERR_TOO_BIG; } /* a truncated snprintf must not size the copy below */
+    o += (size_t)w;
     memcpy(buf + o, xml + end, len - end);
     o += len - end;
     buf[o] = '\0';

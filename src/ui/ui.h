@@ -8,7 +8,6 @@
 #include <stdbool.h>
 
 #define UI_TOP_W 400
-#define UI_TOP_H 240
 #define UI_BOT_W 320
 
 bool ui_init(void);

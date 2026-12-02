@@ -20,6 +20,10 @@ INCLUDES := src/core src/platform/3ds src/ui third_party/cjson third_party/quirc
 APP_TITLE       := Book Bridge
 APP_DESCRIPTION := Move books between a Kindle and the 3DS
 APP_AUTHOR      := nathaliafab
+# Version of the .cia (shown in FBI / the HOME menu). Raise it for every release: the console only treats
+# an install as an update when the version is higher than the installed one.
+VERSION         := 1.0.0
+VERSION_PARTS   := $(subst ., ,$(VERSION))
 ICON            := meta/icon.png
 
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
@@ -54,7 +58,8 @@ $(BUILD):
 cia: all
 	bannertool makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr
 	makerom -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(TARGET).smdh \
-	        -banner $(BUILD)/banner.bnr -exefslogo -target t
+	        -banner $(BUILD)/banner.bnr -exefslogo -target t \
+	        -major $(word 1,$(VERSION_PARTS)) -minor $(word 2,$(VERSION_PARTS)) -micro $(word 3,$(VERSION_PARTS))
 
 clean:
 	rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).cia $(TARGET).smdh $(TARGET).elf

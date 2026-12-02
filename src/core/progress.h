@@ -63,14 +63,13 @@ double bb_progress_from_page(uint32_t page, uint32_t pages);
  * Understands the v25 block cache (title in the index at the end) and the older formats
  * (title right after a 32-byte header).
  */
-bb_status bb_dsl_epc_probe(bb_fs *fs, const char *epc_path, const char *title, uint32_t *pages);
 
 /*
  * Same, and also the cache format version (25 = current block cache; older numbers are caches left by
  * old 3DSlibris releases, with other page counts). When a book has several caches, prefer the highest
  * version, then the newest file: an old cache from another layout gives the wrong total.
  */
-bb_status bb_dsl_epc_probe_ex(bb_fs *fs, const char *epc_path, const char *title, uint32_t *pages,
+bb_status bb_dsl_epc_probe(bb_fs *fs, const char *epc_path, const char *title, uint32_t *pages,
                               uint32_t *version);
 
 /*

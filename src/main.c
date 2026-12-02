@@ -36,6 +36,8 @@ static bool g_help_safety;
 static bool g_intro; /* the first-run "Before you start" screen */
 
 static void draw(void);
+static bool ask_trust(const char *host, const char *fingerprint, bool changed);
+static void busy(const char *what);
 
 static void set_status(const char *msg, bool is_error)
 {
@@ -45,32 +47,52 @@ static void set_status(const char *msg, bool is_error)
 
 /* ------------------------------------------------------------------ config file */
 
-static bool load_config(void)
+enum { CFG_NONE = 0, CFG_OK = 1, CFG_UNREADABLE = -1 };
+
+/*
+ * The file is sealed (see platform.h). A plain-text one from an older version is still read, and
+ * *migrate tells the caller to save it again, sealed.
+ */
+static int load_config(bool *migrate)
 {
+    *migrate = false;
     FILE *f = fopen(CONFIG_PATH, "rb");
     if (!f) f = fopen(CONFIG_TMP, "rb"); /* a save was interrupted between remove() and rename() */
-    if (!f) return false;
-    char buf[BB_CONFIG_MAX_BYTES + 1];
-    size_t n = fread(buf, 1, BB_CONFIG_MAX_BYTES, f);
+    if (!f) return CFG_NONE;
+    char raw[BB_CONFIG_MAX_BYTES + BB_SEAL_OVERHEAD + 1], plain[BB_CONFIG_MAX_BYTES + 1];
+    size_t n = fread(raw, 1, sizeof raw - 1, f);
     fclose(f);
-    bool ok = bb_config_parse(buf, n, false, &g_cfg) == BB_OK;
-    bb_secure_zero(buf, sizeof buf);
-    return ok;
+    const char *json = raw;
+    size_t jn = n;
+    int result = CFG_UNREADABLE;
+    bool readable = true;
+    if (n >= 4 && memcmp(raw, BB_SEAL_MAGIC, 4) == 0) {
+        readable = bb_platform_unseal(raw, n, plain, BB_CONFIG_MAX_BYTES, &jn) == BB_OK; /* another 3DS, or damaged */
+        json = plain;
+    } else {
+        *migrate = true;
+    }
+    if (readable && bb_config_parse(json, jn, false, &g_cfg) == BB_OK) result = CFG_OK;
+    else *migrate = false;
+    bb_secure_zero(raw, sizeof raw);
+    bb_secure_zero(plain, sizeof plain);
+    return result;
 }
 
 /* Writes a temp file first so a crash cannot leave a half-written config (and lose the tokens). */
 static bool save_config(void)
 {
-    char buf[BB_CONFIG_MAX_BYTES];
+    char buf[BB_CONFIG_MAX_BYTES], sealed[BB_CONFIG_MAX_BYTES + BB_SEAL_OVERHEAD];
     if (bb_config_serialize(&g_cfg, buf, sizeof buf) != BB_OK) return false;
-    bool ok = bb_platform_mkdirs(APP_DIR) == BB_OK;
+    size_t sn = 0;
+    bool ok = bb_platform_seal(buf, strlen(buf), sealed, sizeof sealed, &sn) == BB_OK; /* never fall back to plain text */
+    bb_secure_zero(buf, sizeof buf);
+    ok = ok && bb_platform_mkdirs(APP_DIR) == BB_OK;
     if (ok) {
-        size_t n = strlen(buf);
         FILE *f = fopen(CONFIG_TMP, "wb");
-        ok = f && fwrite(buf, 1, n, f) == n;
+        ok = f && fwrite(sealed, 1, sn, f) == sn;
         if (f && fclose(f) != 0) ok = false;
     }
-    bb_secure_zero(buf, sizeof buf);
     if (!ok) { remove(CONFIG_TMP); return false; }
     remove(CONFIG_PATH); /* FAT: rename() does not replace an existing file */
     return rename(CONFIG_TMP, CONFIG_PATH) == 0;
@@ -80,6 +102,54 @@ static bool save_config(void)
 static void save_if_complete(void)
 {
     if (bb_config_validate(&g_cfg, false) == BB_OK) (void)save_config();
+}
+
+/* ------------------------------------------------------------------ https trust */
+
+static bool is_https(const char *url)
+{
+    return strncmp(url, "https://", 8) == 0;
+}
+
+static void host_of(const char *url, char *out, size_t n);
+
+/*
+ * A Kindle on https is trusted by its public key. The first time we see it the person confirms it; later
+ * connections must present the same key. Hands the pin to the transport either way. False = do not connect.
+ */
+static bool ensure_trust(void)
+{
+    if (!is_https(g_cfg.base_url)) { bb_platform_http_set_pin(""); return true; }
+    if (g_cfg.pin[0]) { bb_platform_http_set_pin(g_cfg.pin); return true; }
+    busy("Checking the Kindle's certificate...");
+    char pin[BB_PIN_LEN], fp[BB_FP_LEN], host[64], why[96];
+    if (bb_platform_probe_pin(g_cfg.base_url, pin, fp, why, sizeof why) != BB_OK) {
+        char msg[160];
+        snprintf(msg, sizeof msg, "Could not read the Kindle's certificate: %s", why);
+        set_status(msg, true);
+        g_help = false; /* the status line lives on the main page */
+        return false;
+    }
+    host_of(g_cfg.base_url, host, sizeof host);
+    if (!ask_trust(host, fp, false)) { set_status("Not trusted. Nothing was sent to the Kindle.", true); return false; }
+    snprintf(g_cfg.pin, sizeof g_cfg.pin, "%s", pin);
+    bb_platform_http_set_pin(g_cfg.pin);
+    save_if_complete();
+    return true;
+}
+
+/* After a failed https request: if the Kindle now shows another key, say so and let the person decide. */
+static bool offer_new_certificate(void)
+{
+    char pin[BB_PIN_LEN], fp[BB_FP_LEN], host[64], why[96];
+    if (bb_platform_probe_pin(g_cfg.base_url, pin, fp, why, sizeof why) != BB_OK || strcmp(pin, g_cfg.pin) == 0) return false;
+    host_of(g_cfg.base_url, host, sizeof host);
+    if (!ask_trust(host, fp, true)) { set_status("Certificate not trusted. Connection refused.", true); return true; }
+    snprintf(g_cfg.pin, sizeof g_cfg.pin, "%s", pin);
+    bb_platform_http_set_pin(g_cfg.pin);
+    save_if_complete();
+    set_status("New certificate trusted. Tap Connect.", false);
+    return true;
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -142,19 +212,17 @@ static void apply_base_url(const char *url, const char *how)
 
 static void action_edit_address(void)
 {
-    char host[64];
-    if (!bb_platform_keyboard("Kindle address, e.g. 192.168.0.42", "", false, host, sizeof host)) return;
+    char typed[64];
+    if (!bb_platform_keyboard("Kindle address, e.g. 192.168.0.42", "", false, typed, sizeof typed)) return;
     char url[sizeof g_cfg.base_url];
-    if (snprintf(url, sizeof url, "http://%s:%s", host, DEFAULT_PORT) >= (int)sizeof url) {
-        set_status("That address is too long.", true);
+    if (!bb_net_base_url_from_text(typed, url, sizeof url)) { /* https unless "http://" is typed */
+        set_status("Use your Kindle's address on this network, like 192.168.0.42", true);
         return;
     }
-    bb_net_verdict v = bb_net_check_base_url(url, false);
-    if (v != BB_NET_OK) { set_status(bb_net_verdict_str(v), true); return; }
     apply_base_url(url, "Address set.");
 }
 
-/* ZenFM shows a QR code with its address (http://<ip>:<port>); the token is not in it. */
+/* ZenFM shows a QR code with its address (https://<ip>:<port>); the token is not in it. */
 static void action_scan_qr(void)
 {
     char text[256];
@@ -173,13 +241,17 @@ static void action_pair(void)
 {
     if (g_cfg.base_url[0] == '\0') { set_status("Enter the Kindle address first.", true); return; }
     if (!bb_platform_wifi_connected()) { set_status("Wi-Fi is off.", true); return; }
+    if (!ensure_trust()) return; /* an unknown https certificate is confirmed BEFORE the password is typed */
     char pw[128], host[64], hint[128];
     host_of(g_cfg.base_url, host, sizeof host);
-    /* the password travels unencrypted: say where it is going before it is typed */
-    snprintf(hint, sizeof hint, "ZenFM password for %.40s (sent once, unencrypted)", host);
+    if (is_https(g_cfg.base_url)) {
+        snprintf(hint, sizeof hint, "ZenFM password for %.40s (sent encrypted)", host);
+    } else { /* the password travels unencrypted: say where it is going before it is typed */
+        snprintf(hint, sizeof hint, "ZenFM password for %.40s (sent once, unencrypted)", host);
+    }
     if (!bb_platform_keyboard(hint, "", true, pw, sizeof pw)) return;
-    set_status("Pairing...", false);
-    draw(); /* the call below blocks; show the message first */
+    busy("Getting a token from the Kindle...");
+    g_help = false; /* the result is shown on the main page */
     char token[BB_TOKEN_MAX_LEN + 1];
     bb_status r = bb_api_pair(bb_platform_http(), g_cfg.base_url, false, pw, "Book Bridge 3DS",
                               90L * 24 * 3600, token, sizeof token);
@@ -209,7 +281,7 @@ static void action_edit_folder(bool kindle)
         set_status(kindle ? "Folder must start with / (no '..')." : "Folder must start with sdmc:/ (no '..').", true);
         return;
     }
-    strcpy(field, v); /* v is shorter than BB_DIR_MAX, same size as the field */
+    snprintf(field, BB_DIR_MAX, "%s", v);
     set_status("Folder set. It is saved when you connect.", false);
 }
 
@@ -218,18 +290,22 @@ static void action_connect(void)
     if (g_cfg.base_url[0] == '\0') { set_status("Enter the Kindle address first.", true); return; }
     if (g_cfg.token[0] == '\0') { set_status("Enter the API token first (tap Edit).", true); return; }
     if (!bb_platform_wifi_connected()) { set_status("Wi-Fi is off. Connect to your home network.", true); return; }
+    if (!ensure_trust()) return;
     bb_api api;
     bb_status r = bb_api_init(&api, bb_platform_http(), g_cfg.base_url, g_cfg.token, false);
     if (r != BB_OK) { set_status(bb_status_str(r), true); return; }
-    set_status("Connecting...", false);
-    draw();
+    busy("Connecting to the Kindle...");
     r = bb_api_health(&api, NULL, 0);
     if (r == BB_OK) {
         int64_t used, total;
         r = bb_api_usage(&api, &used, &total); /* needs a valid token, so this checks it too */
     }
     bb_api_wipe(&api);
-    if (r != BB_OK) { set_status(bb_status_help(r), true); return; }
+    if (r != BB_OK) {
+        if (r == BB_ERR_NETWORK && is_https(g_cfg.base_url) && offer_new_certificate()) return;
+        set_status(bb_status_help(r), true);
+        return;
+    }
     if (!save_config()) set_status("Connected, but could not save settings.", true);
     else set_status("", false);
     if (browser_run(&g_cfg)) g_quit = true;
@@ -355,13 +431,64 @@ static void top_header(const char *title)
     ui_text_vcenter(56, 16, 0.7f, ui_color_card(), title);
 }
 
+/* Shown while a network call blocks the app (up to ~40 s): both screens, on any page. */
+static void busy(const char *what)
+{
+    ui_frame_begin();
+    top_header("Please wait");
+    ui_text_center(0, UI_TOP_W, 100, 0.6f, ui_color_ink(), what);
+    ui_text_center(0, UI_TOP_W, 130, 0.42f, ui_color_muted(), "This can take up to 40 seconds.");
+    ui_select_bottom();
+    ui_clear(ui_color_bg());
+    ui_text_center(0, UI_BOT_W, 110, 0.5f, ui_color_muted(), "Working...");
+    ui_frame_end();
+}
+
+/* Both screens ask one question. A (or the big button) = yes, B (or Cancel) = no. */
+static bool ask_trust(const char *host, const char *fingerprint, bool changed)
+{
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 down = hidKeysDown();
+        if (down & KEY_A) return true;
+        if (down & KEY_B) return false;
+        if (down & KEY_TOUCH) {
+            touchPosition tp;
+            hidTouchRead(&tp);
+            if (ui_in(tp.px, tp.py, 12, 150, 296, 36)) return true;
+            if (ui_in(tp.px, tp.py, 12, 196, 296, 30)) return false;
+        }
+        ui_frame_begin();
+        top_header(changed ? "Certificate changed" : "Trust this Kindle?");
+        ui_text(14, 42, 0.6f, ui_color_ink(), host);
+        ui_text_wrap(14, 70, 372, 0.45f, changed ? ui_color_danger() : ui_color_ink(),
+                     changed ? "This Kindle now shows a DIFFERENT certificate than the one you trusted. That happens when "
+                               "ZenFM was reset or reinstalled, but it can also mean someone is intercepting your connection."
+                             : "First time over HTTPS. Book Bridge will remember this Kindle's certificate and refuse any "
+                               "other one from now on.");
+        ui_text(14, 150, 0.42f, ui_color_muted(), "Certificate fingerprint");
+        ui_text(14, 166, 0.65f, ui_color_ink(), fingerprint);
+        ui_text_center(0, UI_TOP_W, 214, 0.4f, ui_color_muted(), "Trust it only on your home Wi-Fi.");
+        ui_select_bottom();
+        ui_clear(ui_color_bg());
+        ui_text_wrap(14, 16, 292, 0.45f, ui_color_muted(),
+                     changed ? "Only continue if you just reset ZenFM or know why this changed."
+                             : "Check that this is your Kindle's address before you trust it.");
+        ui_button(12, 150, 296, 36, changed ? "A: Trust the new certificate" : "A: Trust this Kindle", 0.55f,
+                  changed ? UI_BTN_DANGER : UI_BTN_PRIMARY);
+        ui_button(12, 196, 296, 30, "B: Cancel", 0.55f, UI_BTN_OUTLINE);
+        ui_frame_end();
+    }
+    return false;
+}
+
 static void draw_top_intro(void)
 {
     top_header("Before you start");
     ui_text(14, 40, 0.5f, ui_color_ink(), "Book Bridge moves books between a Kindle and this 3DS.");
     ui_text(14, 62, 0.45f, ui_color_muted(), "You need:");
     numbered_card(80, 30, 1, ui_color_primary(), "A jailbroken Kindle with KOReader and the ZenFM plugin.");
-    numbered_card(114, 30, 2, ui_color_primary(), "ZenFM running, with its plain HTTP option turned on.");
+    numbered_card(114, 30, 2, ui_color_primary(), "ZenFM running (HTTPS is its default setting).");
     numbered_card(148, 30, 3, ui_color_primary(), "Both devices on the SAME home Wi-Fi.");
     ui_card(12, 186, 376, 44, ui_color_card(), ui_color_line());
     ui_icon_alert(32, 208, 10, ui_color_warn());
@@ -372,8 +499,8 @@ static void draw_top_intro(void)
 static void draw_top_safety(void)
 {
     static const char *const notes[4] = {
-        "Use this only on your home Wi-Fi. Plain HTTP is not encrypted.",
-        "The access token is stored unencrypted on the SD card and lets this 3DS read, add and delete files on your Kindle.",
+        "Use this only on your home Wi-Fi. HTTPS pins your Kindle's certificate; plain HTTP is not encrypted.",
+        "The token is saved encrypted on the SD card; only this 3DS can open it. It lets this 3DS manage files on your Kindle.",
         "If you lose the card, revoke the token in ZenFM.",
         "Deleting is permanent. Nothing is deleted without confirmation."};
     top_header("Safety notes");
@@ -391,7 +518,7 @@ static void draw_top_howto(void)
 {
     static const char *const steps[4] = {
         "On the Kindle, open KOReader > ZenFM and start the server.",
-        "Turn on ZenFM's plain HTTP option and note the address (it shows a QR code).",
+        "Note the address ZenFM shows (it has a QR code). HTTPS is its default.",
         "Here: tap Scan QR to read the code, or Edit to type the address.",
         "Tap Edit next to API token, or use Get a token with the ZenFM password."};
     top_header("How to connect");
@@ -458,16 +585,18 @@ static void draw_top(void)
         ui_text_center(240, 120, 136, 0.5f, ui_color_ink(), "3DS");
     }
     step_card(8, 1, "Start ZenFM on", "your Kindle", "KOReader > ZenFM");
-    step_card(138, 2, "Add its address", "and token", "Turn on HTTP mode");
+    step_card(138, 2, "Add its address", "and token", "Use its QR code");
     step_card(268, 3, "Tap Connect", NULL, "Send, move, delete");
     ui_text_center(0, UI_TOP_W, 222, 0.4f, ui_color_muted(), "Works with DRM-free books only (EPUB, PDF, MOBI)");
 }
 
 static void draw_bottom_main(void)
 {
-    char host[64] = "", port[24];
+    char host[64] = "", port[32];
     host_of(g_cfg.base_url, host, sizeof host);
-    snprintf(port, sizeof port, "port %s", DEFAULT_PORT);
+    const char *pc = g_cfg.base_url[0] ? strrchr(g_cfg.base_url, ':') : NULL;
+    snprintf(port, sizeof port, "%s port %s", is_https(g_cfg.base_url) ? "https" : "http",
+             (pc && pc[1] >= '0' && pc[1] <= '9') ? pc + 1 : DEFAULT_PORT);
     float port_w = ui_text_width(0.42f, port);
     ui_text(14, 4, 0.45f, ui_color_muted(), "Kindle address");
     ui_card(12, 22, 224, 32, ui_color_card(), ui_color_primary());
@@ -579,7 +708,14 @@ int main(void)
         return 1;
     }
     bb_config_defaults(&g_cfg);
-    if (load_config()) set_status("Saved settings found. Tap Connect.", false);
+    bool migrate = false;
+    int loaded = load_config(&migrate);
+    if (loaded == CFG_OK) {
+        set_status("Saved settings found. Tap Connect.", false);
+        if (migrate) (void)save_config(); /* an older plain-text file becomes a sealed one */
+    } else if (loaded == CFG_UNREADABLE) {
+        set_status("Saved settings can't be opened here (made on another 3DS, or damaged). Add your Kindle again.", true);
+    }
     pick_books_dir();
     FILE *seen = fopen(INTRO_MARK, "rb");
     g_intro = (seen == NULL);

@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "bb_status.h"
+#include "config.h"
 #include "entry.h"
 #include "fs.h"
 #include "http_transport.h"
@@ -23,6 +25,31 @@ bool bb_platform_wifi_connected(void);
 /* libcurl-backed transport (single easy handle, reused). Freed by bb_platform_exit(). */
 bb_http_transport *bb_platform_http(void);
 void bb_platform_http_cleanup(void);
+
+/*
+ * HTTPS to a Kindle. Its certificate is self-signed, so trust is a pinned public key: base64(SHA-256 of the
+ * key), the same format as bb_config.pin. The pin applies to every https request; "" means none, and then
+ * https fails closed.
+ */
+void bb_platform_http_set_pin(const char *pin);
+
+/*
+ * First contact with an https Kindle: connects (sending nothing private) and returns the pin of the key it
+ * presents, plus a short fingerprint ("47:DE:C4:42:98:FC:1C:14") for the person to read.
+ */
+#define BB_FP_LEN 32
+bb_status bb_platform_probe_pin(const char *base_url, char pin_out[BB_PIN_LEN], char fp_out[BB_FP_LEN],
+                                char *why, size_t why_size); /* why: short reason when it fails */
+
+/*
+ * Sealing for files on the SD card (AES-256-GCM, key derived from this console's ID and secret seed, so a
+ * copy of the card is unreadable elsewhere). out needs plain size + BB_SEAL_OVERHEAD. unseal returns
+ * BB_ERR_INTEGRITY for a file sealed on another console or damaged, BB_ERR_PARSE if it is not sealed at all.
+ */
+#define BB_SEAL_OVERHEAD 32
+#define BB_SEAL_MAGIC "BBC1"
+bb_status bb_platform_seal(const void *plain, size_t n, void *out, size_t out_cap, size_t *out_n);
+bb_status bb_platform_unseal(const void *blob, size_t n, void *out, size_t out_cap, size_t *out_n);
 
 /* SD-card filesystem (sdmc:/). */
 bb_fs *bb_platform_fs(void);

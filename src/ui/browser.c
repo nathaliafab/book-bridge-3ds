@@ -116,25 +116,21 @@ static struct {
 /* A message is shown in the top screen's footer for 7 s, then the key hints come back. */
 #define STATUS_MS 7000
 
-static void set_status(const char *msg)
+static void show_status(const char *msg, bool is_error)
 {
     snprintf(g.status, sizeof g.status, "%s", msg);
-    g.status_is_error = false;
+    g.status_is_error = is_error;
     g.status_until = osGetTime() + STATUS_MS;
 }
 
-static void set_fail(const char *msg)
-{
-    snprintf(g.status, sizeof g.status, "%s", msg);
-    g.status_is_error = true;
-    g.status_until = osGetTime() + STATUS_MS;
-}
+static void set_status(const char *msg) { show_status(msg, false); }
+static void set_fail(const char *msg) { show_status(msg, true); }
 
 static void set_error(const char *what, bb_status r)
 {
-    snprintf(g.status, sizeof g.status, "%s: %s", what, bb_status_str(r));
-    g.status_is_error = true;
-    g.status_until = osGetTime() + STATUS_MS;
+    char msg[sizeof g.status];
+    snprintf(msg, sizeof msg, "%s: %s", what, bb_status_str(r));
+    show_status(msg, true);
 }
 
 static size_t u8_chars(const char *s)
@@ -553,7 +549,7 @@ static void draw_bottom_list(void)
     ui_select_bottom();
     ui_clear(ui_color_bg());
 
-    /* row 1: Back, tabs, Sync */
+    /* row 1: Back, tabs, Reload */
     ui_button(12, 4, 52, 24, "Back", 0.4f, UI_BTN_OUTLINE);
     ui_icon_chevron(21, 16, 4, false, ui_color_ink());
     ui_card(68, 4, 162, 24, ui_color_card(), ui_color_line());
@@ -564,7 +560,7 @@ static void draw_bottom_list(void)
     snprintf(lab, sizeof lab, "3DS %u", (unsigned)g.n_l);
     if (g.tab == TAB_3DS) ui_round_rect(151, 7, 76, 18, 9, ui_color_primary());
     ui_text_center_v(151, 76, 16, 0.43f, g.tab == TAB_3DS ? ui_color_card() : ui_color_ink(), lab);
-    ui_button(234, 4, 74, 24, "Sync", 0.4f, UI_BTN_OUTLINE);
+    ui_button(234, 4, 74, 24, "Reload", 0.4f, UI_BTN_OUTLINE);
 
     /* row 2: Kindle = up + breadcrumb, 3DS = filter chips (as wide as their text) */
     if (g.tab == TAB_KINDLE) {
@@ -600,7 +596,7 @@ static void draw_bottom_list(void)
         const char *l1, *l2;
         if (g.tab == TAB_KINDLE) {
             l1 = "No books or folders here.";
-            l2 = at_root() ? "Tap Sync to reload." : "Tap the arrow to go up.";
+            l2 = at_root() ? "Tap Reload to try again." : "Tap the arrow to go up.";
         } else if (g.filter != F_ALL) {
             l1 = "No books match this filter.";
             l2 = "Tap All to see every book.";
@@ -1100,8 +1096,6 @@ static void draw_screen(void)
     ui_frame_end();
 }
 
-/* ------------------------------------------------------------------ loading */
-
 /* ------------------------------------------------------------------ reading progress */
 
 /*
@@ -1165,7 +1159,7 @@ static bb_status dsl_find_pages(const char *base, const char *title, uint32_t *p
         size_t nl = strlen(e->name);
         uint32_t pg = 0, ver = 0;
         if (e->type != BB_ENTRY_FILE || nl < 5 || strcmp(e->name + nl - 4, ".epc") != 0) continue;
-        if (bb_dsl_epc_probe_ex(fs, e->path, title, &pg, &ver) != BB_OK) continue;
+        if (bb_dsl_epc_probe(fs, e->path, title, &pg, &ver) != BB_OK) continue;
         int64_t mt = bb_platform_mtime(e->path);
         /*
          * A book keeps one cache per layout it was ever read in, and old releases left caches with other
@@ -1270,7 +1264,10 @@ static bb_status pending_add(double pct, const char *book_path)
         old = NULL;
         old_len = 0;
     }
-    neu = malloc(old_len + strlen(book_path) + 64);
+    if (!(pct >= 0.0)) pct = 0.0; /* also catches NaN */
+    if (pct > 1.0) pct = 1.0;
+    size_t neu_cap = old_len + strlen(book_path) + 64;
+    neu = malloc(neu_cap);
     if (!neu) {
         free(old);
         return BB_ERR_NOMEM;
@@ -1313,7 +1310,10 @@ static int pending_apply(void)
     char base[BB_DIR_MAX + 8], *data = NULL;
     size_t len = 0;
     if (bb_progress_read_file(fs, PENDING_PATH, 32768, &data, &len) != BB_OK) return 0;
-    char *keep = malloc(len + 1);
+    /* every kept line is rewritten as "%.6f	<path>
+": a short "0	x" line grows by up to 8 bytes */
+    size_t keep_cap = len * 4 + 64;
+    char *keep = malloc(keep_cap);
     if (!keep || !dsl_base(base, sizeof base)) {
         free(keep);
         free(data);
@@ -1334,6 +1334,8 @@ static int pending_apply(void)
         *tab = '\0';
         const char *path = tab + 1;
         double pct = strtod(line, NULL);
+        if (!(pct >= 0.0)) pct = 0.0; /* also catches NaN */
+        if (pct > 1.0) pct = 1.0;
         if (!fs->exists(fs->ctx, path)) continue; /* the book is gone */
         char title[256], epc[BB_DIR_MAX + 64];
         uint32_t pages = 0, cur = 0;
@@ -1822,7 +1824,6 @@ static void go_up(void)
     refresh(true, false);
 }
 
-/* Main button: queue the selected book (if needed) and run the queue. Returns true to quit. */
 /* ---- reading-progress questions ---- */
 
 /* Opens "carry the reading progress?" when queued EPUB jobs have not been asked yet. False if none. */
@@ -1968,6 +1969,7 @@ static void open_move_or_sync(void)
     else open_dialog(DLG_MOVE);
 }
 
+/* Main button: queue the selected book (if needed) and run the queue. Returns true to quit. */
 static bool primary_action(void)
 {
     const bb_row *r = cur();

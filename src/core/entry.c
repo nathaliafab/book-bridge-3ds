@@ -32,7 +32,7 @@ void bb_entry_list_free(bb_entry_list *l)
 }
 
 bb_status bb_entry_list_push(bb_entry_list *l, const char *name, const char *path,
-                             bb_entry_type type, int64_t size, const char *mtime, bool hidden)
+                             bb_entry_type type, int64_t size)
 {
     if (!name || !path) return BB_ERR_INVALID_ARG;
     if (l->count >= BB_MAX_ENTRIES) { l->truncated = true; return BB_ERR_TOO_BIG; }
@@ -50,11 +50,6 @@ bb_status bb_entry_list_push(bb_entry_list *l, const char *name, const char *pat
     if (!e->name || !e->path) { entry_free(e); return BB_ERR_NOMEM; }
     e->type = type;
     e->size = size;
-    e->hidden = hidden;
-    if (mtime) {
-        strncpy(e->mtime, mtime, BB_MTIME_MAX_LEN - 1);
-        e->mtime[BB_MTIME_MAX_LEN - 1] = '\0';
-    }
     l->count++;
     return BB_OK;
 }

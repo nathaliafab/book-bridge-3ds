@@ -191,13 +191,13 @@ static void test_merge(void)
     bb_entry_list k, l;
     bb_entry_list_init(&k);
     bb_entry_list_init(&l);
-    bb_entry_list_push(&k, "Series", "/documents/Series", BB_ENTRY_DIR, 0, NULL, false);
-    bb_entry_list_push(&k, "Book A.epub", "/documents/Book A.epub", BB_ENTRY_FILE, 10, NULL, false);
-    bb_entry_list_push(&k, "Odd:Name.epub", "/documents/Odd:Name.epub", BB_ENTRY_FILE, 20, NULL, false);
-    bb_entry_list_push(&k, "Only Kindle.epub", "/documents/Only Kindle.epub", BB_ENTRY_FILE, 30, NULL, false);
-    bb_entry_list_push(&l, "book a.EPUB", "sdmc:/b/book a.EPUB", BB_ENTRY_FILE, 10, NULL, false);   /* case differs */
-    bb_entry_list_push(&l, "Odd_Name.epub", "sdmc:/b/Odd_Name.epub", BB_ENTRY_FILE, 20, NULL, false); /* sanitised ':' */
-    bb_entry_list_push(&l, "Only 3DS.epub", "sdmc:/b/Only 3DS.epub", BB_ENTRY_FILE, 40, NULL, false);
+    bb_entry_list_push(&k, "Series", "/documents/Series", BB_ENTRY_DIR, 0);
+    bb_entry_list_push(&k, "Book A.epub", "/documents/Book A.epub", BB_ENTRY_FILE, 10);
+    bb_entry_list_push(&k, "Odd:Name.epub", "/documents/Odd:Name.epub", BB_ENTRY_FILE, 20);
+    bb_entry_list_push(&k, "Only Kindle.epub", "/documents/Only Kindle.epub", BB_ENTRY_FILE, 30);
+    bb_entry_list_push(&l, "book a.EPUB", "sdmc:/b/book a.EPUB", BB_ENTRY_FILE, 10);   /* case differs */
+    bb_entry_list_push(&l, "Odd_Name.epub", "sdmc:/b/Odd_Name.epub", BB_ENTRY_FILE, 20); /* sanitised ':' */
+    bb_entry_list_push(&l, "Only 3DS.epub", "sdmc:/b/Only 3DS.epub", BB_ENTRY_FILE, 40);
 
     /* a 3DS name over 96 bytes is stored on the Kindle cut to 96 bytes: still the same book */
     char longname[160], cut[128];
@@ -205,8 +205,8 @@ static void test_merge(void)
     strcpy(longname + 120, ".epub");
     CHECK_INT(bb_filename_sanitize(longname, BB_FILENAME_MAX_DEFAULT, cut, sizeof cut), BB_OK);
     CHECK(strlen(cut) < strlen(longname));
-    bb_entry_list_push(&k, cut, "/documents/cut.epub", BB_ENTRY_FILE, 5, NULL, false);
-    bb_entry_list_push(&l, longname, "sdmc:/b/long.epub", BB_ENTRY_FILE, 5, NULL, false);
+    bb_entry_list_push(&k, cut, "/documents/cut.epub", BB_ENTRY_FILE, 5);
+    bb_entry_list_push(&l, longname, "sdmc:/b/long.epub", BB_ENTRY_FILE, 5);
 
     bb_row rows[9];
     size_t n = bb_library_merge(&k, &l, rows);
@@ -249,7 +249,7 @@ static void test_entry_list(void)
     for (int i = 0; i < 100; i++) {
         char n[32];
         snprintf(n, sizeof n, "f%03d.epub", i);
-        CHECK_INT(bb_entry_list_push(&l, n, "/x", BB_ENTRY_FILE, i, "2026-01-01T00:00:00Z", false), BB_OK);
+        CHECK_INT(bb_entry_list_push(&l, n, "/x", BB_ENTRY_FILE, i), BB_OK);
     }
     CHECK_INT(l.count, 100);
     bb_entry_list_remove(&l, 0);
@@ -259,7 +259,7 @@ static void test_entry_list(void)
     CHECK_INT(l.count, 99);
     bb_entry_list_free(&l);
     CHECK_INT(l.count, 0);
-    CHECK_INT(bb_entry_list_push(&l, NULL, "/x", BB_ENTRY_FILE, 0, NULL, false), BB_ERR_INVALID_ARG);
+    CHECK_INT(bb_entry_list_push(&l, NULL, "/x", BB_ENTRY_FILE, 0), BB_ERR_INVALID_ARG);
     bb_entry_list_free(&l);
 }
 

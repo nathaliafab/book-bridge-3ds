@@ -87,7 +87,6 @@ bb_status bb_json_parse_listing(const char *json, size_t len, bb_entry_list *out
         const char *name = get_str(it, "name");
         const char *path = get_str(it, "path");
         const char *type = get_str(it, "type");
-        const char *mtime = get_str(it, "modifiedAt");
         int64_t size = 0;
         bb_entry_type t;
         if (!cJSON_IsObject(it) || !name || !path || !type || !parse_type(type, &t) ||
@@ -96,8 +95,7 @@ bb_status bb_json_parse_listing(const char *json, size_t len, bb_entry_list *out
             out->skipped++;
             continue;
         }
-        const cJSON *hid = cJSON_GetObjectItemCaseSensitive(it, "hidden");
-        r = bb_entry_list_push(out, name, path, t, size, mtime, cJSON_IsTrue(hid));
+        r = bb_entry_list_push(out, name, path, t, size);
         if (r != BB_OK) break;
     }
     cJSON_Delete(root);

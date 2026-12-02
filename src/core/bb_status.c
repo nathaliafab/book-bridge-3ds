@@ -22,7 +22,7 @@ const char *bb_status_str(bb_status s)
     case BB_ERR_NO_SPACE:       return "not enough free space";
     case BB_ERR_INTEGRITY:      return "file failed verification";
     case BB_ERR_CANCELLED:      return "cancelled";
-    case BB_ERR_REDIRECT:       return "server redirected: turn on HTTP mode in ZenFM";
+    case BB_ERR_REDIRECT:       return "server redirected: use its https:// address";
     }
     return "unknown error";
 }
@@ -32,11 +32,11 @@ const char *bb_status_help(bb_status s)
     switch (s) {
     case BB_ERR_NETWORK:
         return "Can't reach the Kindle. Check that ZenFM is running, the address is right, both devices "
-               "are on the same Wi-Fi and the Kindle is awake.";
+               "are on the same Wi-Fi and the Kindle is awake. (https: its certificate may have changed.)";
     case BB_ERR_UNAUTHORIZED:
         return "Token invalid or expired. Create a new one in ZenFM > Settings.";
     case BB_ERR_REDIRECT:
-        return "ZenFM is using HTTPS. Turn on plain HTTP in ZenFM and try again.";
+        return "ZenFM wants HTTPS. Tap Edit and enter the address again: https is the default.";
     default:
         return bb_status_str(s);
     }

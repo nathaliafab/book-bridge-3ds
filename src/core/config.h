@@ -13,6 +13,7 @@
 #define BB_DIR_MAX 160
 
 #define BB_NAME_LEN 32
+#define BB_PIN_LEN 48 /* base64 of a SHA-256 hash (44 characters) + NUL */
 #define BB_MAX_RECENT 2
 
 /* A Kindle the user connected to before (the active one lives in bb_config itself). */
@@ -20,16 +21,19 @@ typedef struct bb_saved {
     char name[BB_NAME_LEN];
     char base_url[128];
     char token[BB_TOKEN_MAX_LEN + 1];
+    char pin[BB_PIN_LEN];     /* pinned public key of an https Kindle ("" = not trusted yet) */
 } bb_saved;
 
 /*
- * Stored on the SD card as sdmc:/3ds/bookbridge/config.json. The card is NOT encrypted, so the file
- * holds only revocable personal tokens (the active Kindle's and the saved ones) - never the owner password.
+ * Saved on the SD card as sdmc:/3ds/bookbridge/config.json. The card is NOT encrypted, so the 3DS app
+ * seals this JSON (AES-256-GCM, key tied to the console) before writing it. It holds only revocable
+ * personal tokens (the active Kindle's and the saved ones) - never the owner password.
  */
 typedef struct bb_config {
     char name[BB_NAME_LEN];    /* label of the active Kindle, e.g. "Kindle at 192.168.0.42" */
     char base_url[128];        /* e.g. http://192.168.0.42:54321                  */
     char token[BB_TOKEN_MAX_LEN + 1];
+    char pin[BB_PIN_LEN];      /* pinned public key of the https Kindle: base64(SHA-256(SPKI)), or "" */
     char books_dir[BB_DIR_MAX];  /* 3DS folder, e.g. sdmc:/3ds/3dslibris/book       */
     char kindle_dir[BB_DIR_MAX]; /* path on the Kindle, e.g. /documents/Downloads/books */
     bb_saved recent[BB_MAX_RECENT]; /* other Kindles, most recent first */
@@ -52,6 +56,9 @@ void bb_config_stash_active(bb_config *c);
 
 /* Swaps recent[i] with the active connection. If the active one was empty, recent[i] is removed. */
 bb_status bb_config_use_recent(bb_config *c, int i);
+
+/* "" or base64 of 32 bytes (44 characters, one '=' at the end). */
+bool bb_pin_is_valid(const char *pin);
 
 /* Local folder must be on the SD card and must not climb out of it. */
 bool bb_local_dir_is_valid(const char *dir);

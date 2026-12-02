@@ -27,12 +27,11 @@ bb_net_verdict bb_net_check_base_url(const char *url, bool allow_loopback);
 /* Strict dotted-quad parsing (no leading zeros, no octal/hex tricks). */
 bool bb_net_ipv4_is_private(const char *host, bool allow_loopback);
 
-const char *bb_net_verdict_str(bb_net_verdict v);
-
 /*
- * Turns text read from a QR code ("http://10.0.0.45:54321", "https://10.0.0.45:54321/", or just
- * "10.0.0.45") into a base URL "http://<ip>:<port>" (port defaults to 54321). Only literal private
- * IPv4 addresses are accepted, like bb_net_check_base_url(). Returns false for anything else.
+ * Turns text read from a QR code or typed by the user ("https://10.0.0.45:54321/", "http://10.0.0.45:54321",
+ * or just "10.0.0.45") into a base URL "<scheme>://<ip>:<port>". The scheme is kept; without one it is
+ * https (ZenFM's default), and the port defaults to 54321. Only literal private IPv4 addresses are
+ * accepted, like bb_net_check_base_url(). Returns false for anything else.
  */
 bool bb_net_base_url_from_text(const char *text, char *out, size_t out_size);
 

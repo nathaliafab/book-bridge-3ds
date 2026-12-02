@@ -101,15 +101,15 @@ static void test_epc(void)
 
     size_t n = make_v25(buf, 735, "A empregada");
     mem_put(&m, "sdmc:/c/a.epc", buf, n);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "A empregada", &pages), BB_OK);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "A empregada", &pages, NULL), BB_OK);
     CHECK_INT(pages, 735);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "Encontro com Rama", &pages), BB_ERR_NOT_FOUND);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "", &pages), BB_ERR_NOT_FOUND);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "Encontro com Rama", &pages, NULL), BB_ERR_NOT_FOUND);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "", &pages, NULL), BB_ERR_NOT_FOUND);
 
     /* index size that does not reach the end of the file: not trusted */
     buf[24] ^= 1;
     mem_put(&m, "sdmc:/c/bad.epc", buf, n);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/bad.epc", "A empregada", &pages), BB_ERR_NOT_FOUND);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/bad.epc", "A empregada", &pages, NULL), BB_ERR_NOT_FOUND);
 
     /* old layout: the title follows the header, its length is at offset 6 */
     uint8_t old[64];
@@ -120,18 +120,18 @@ static void test_epc(void)
     put_le(old + 8, 341, 4);
     memcpy(old + 32, "A empregada", 11);
     mem_put(&m, "sdmc:/c/old.epc", old, 43);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/old.epc", "A empregada", &pages), BB_OK);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/old.epc", "A empregada", &pages, NULL), BB_OK);
     CHECK_INT(pages, 341);
     uint32_t ver = 0;
-    CHECK_INT(bb_dsl_epc_probe_ex(&fs, "sdmc:/c/old.epc", "A empregada", &pages, &ver), BB_OK);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/old.epc", "A empregada", &pages, &ver), BB_OK);
     CHECK_INT(ver, 22); /* the caller prefers 25 over such leftovers */
-    CHECK_INT(bb_dsl_epc_probe_ex(&fs, "sdmc:/c/a.epc", "A empregada", &pages, &ver), BB_OK);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/a.epc", "A empregada", &pages, &ver), BB_OK);
     CHECK_INT(ver, 25);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/old.epc", "A empregadX", &pages), BB_ERR_NOT_FOUND);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/old.epc", "A empregadX", &pages, NULL), BB_ERR_NOT_FOUND);
 
     mem_put(&m, "sdmc:/c/junk.epc", "not a cache at all, just text.....", 34);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/junk.epc", "A empregada", &pages), BB_ERR_NOT_FOUND);
-    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/missing.epc", "A empregada", &pages), BB_ERR_IO);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/junk.epc", "A empregada", &pages, NULL), BB_ERR_NOT_FOUND);
+    CHECK_INT(bb_dsl_epc_probe(&fs, "sdmc:/c/missing.epc", "A empregada", &pages, NULL), BB_ERR_IO);
     CHECK_INT(m.open_handles, 0);
     mem_free_all(&m);
 }

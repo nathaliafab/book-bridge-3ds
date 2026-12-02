@@ -18,8 +18,8 @@ bb_status bb_api_init(bb_api *api, bb_http_transport *http, const char *base_url
     if (!bb_token_is_valid(token)) return BB_ERR_INVALID_ARG;
     if (strlen(base_url) >= sizeof api->base) return BB_ERR_TOO_BIG;
     api->http = http;
-    strcpy(api->base, base_url);
-    strcpy(api->token, token);
+    snprintf(api->base, sizeof api->base, "%s", base_url);
+    snprintf(api->token, sizeof api->token, "%s", token);
     return BB_OK;
 }
 
@@ -316,7 +316,7 @@ bb_status bb_api_pair(bb_http_transport *http, const char *base_url, bool allow_
 
     if (r == BB_OK) {
         if (strlen(token) >= token_out_size) r = BB_ERR_TOO_BIG;
-        else strcpy(token_out, token);
+        else snprintf(token_out, token_out_size, "%s", token);
     }
     bb_secure_zero(token, sizeof token);
     return r;

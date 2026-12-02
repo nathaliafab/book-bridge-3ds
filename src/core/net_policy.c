@@ -100,6 +100,8 @@ bool bb_net_base_url_from_text(const char *text, char *out, size_t out_size)
 {
     if (!text || !out || out_size < 32) return false;
     while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n') text++;
+    const char *scheme = "https"; /* ZenFM serves HTTPS by default, so a bare address means HTTPS */
+    if (strncmp(text, "http://", 7) == 0) scheme = "http";
     const char *p = strstr(text, "://");
     p = p ? p + 3 : text;
     const char *end = p;
@@ -120,21 +122,7 @@ bool bb_net_base_url_from_text(const char *text, char *out, size_t out_size)
         if (digits == 0 || digits > 5 || port < 1 || port > 65535) return false;
         if (*q != '\0' && *q != '/' && *q != '?' && *q != '#') return false; /* "80xyz" is not port 80 */
     }
-    int n = snprintf(out, out_size, "http://%s:%ld", host, port);
+    int n = snprintf(out, out_size, "%s://%s:%ld", scheme, host, port);
     if (n < 0 || (size_t)n >= out_size) return false;
     return bb_net_check_base_url(out, false) == BB_NET_OK;
-}
-
-const char *bb_net_verdict_str(bb_net_verdict v)
-{
-    switch (v) {
-    case BB_NET_OK:                   return "ok";
-    case BB_NET_BAD_URL:              return "invalid address";
-    case BB_NET_BAD_SCHEME:           return "address must start with http:// or https://";
-    case BB_NET_HAS_USERINFO:         return "address must not contain a username or password";
-    case BB_NET_BAD_PORT:             return "invalid port";
-    case BB_NET_HOSTNAME_OVER_HTTP:   return "plain HTTP needs an IP address like 192.168.0.10";
-    case BB_NET_PUBLIC_IP_OVER_HTTP:  return "plain HTTP is only allowed on your home network";
-    }
-    return "invalid address";
 }

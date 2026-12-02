@@ -28,7 +28,7 @@ static void test_status(void)
     CHECK_STR(bb_status_str((bb_status)999), "unknown error");
     CHECK(strstr(bb_status_help(BB_ERR_NETWORK), "same Wi-Fi") != NULL);
     CHECK(strstr(bb_status_help(BB_ERR_UNAUTHORIZED), "ZenFM > Settings") != NULL);
-    CHECK(strstr(bb_status_help(BB_ERR_REDIRECT), "plain HTTP") != NULL);
+    CHECK(strstr(bb_status_help(BB_ERR_REDIRECT), "https is the default") != NULL);
     CHECK_STR(bb_status_help(BB_ERR_IO), bb_status_str(BB_ERR_IO)); /* everything else falls back */
     CHECK_INT(bb_status_from_http(416), BB_ERR_SERVER);
     CHECK_INT(bb_status_from_http(403), BB_ERR_FORBIDDEN);
@@ -150,10 +150,12 @@ static void test_net_policy(void)
     char u[64];
     CHECK(bb_net_base_url_from_text("http://10.0.0.45:54321", u, sizeof u));
     CHECK_STR(u, "http://10.0.0.45:54321");
-    CHECK(bb_net_base_url_from_text("https://192.168.0.7:54321/", u, sizeof u)); /* ZenFM defaults to HTTPS: use HTTP */
-    CHECK_STR(u, "http://192.168.0.7:54321");
-    CHECK(bb_net_base_url_from_text("  10.1.2.3", u, sizeof u)); /* bare address: default port */
-    CHECK_STR(u, "http://10.1.2.3:54321");
+    CHECK(bb_net_base_url_from_text("https://192.168.0.7:54321/", u, sizeof u)); /* ZenFM defaults to HTTPS: kept */
+    CHECK_STR(u, "https://192.168.0.7:54321");
+    CHECK(bb_net_base_url_from_text("  10.1.2.3", u, sizeof u)); /* bare address: HTTPS, default port */
+    CHECK_STR(u, "https://10.1.2.3:54321");
+    CHECK(bb_net_base_url_from_text("10.1.2.3:8443", u, sizeof u));
+    CHECK_STR(u, "https://10.1.2.3:8443");
     CHECK(bb_net_base_url_from_text("http://172.16.0.9:8080/files?x=1", u, sizeof u));
     CHECK_STR(u, "http://172.16.0.9:8080");
     CHECK(!bb_net_base_url_from_text("http://8.8.8.8:54321", u, sizeof u));      /* public address */
@@ -208,7 +210,6 @@ static void test_net_policy(void)
     CHECK(bb_net_ipv4_is_private("192.168.0.1", false));
     CHECK(!bb_net_ipv4_is_private("192.169.0.1", false));
     CHECK(!bb_net_ipv4_is_private(NULL, false));
-    CHECK(strlen(bb_net_verdict_str(BB_NET_PUBLIC_IP_OVER_HTTP)) > 0);
 }
 
 static void test_buffer(void)
@@ -248,6 +249,20 @@ static void test_sha256(void)
     CHECK_STR(hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     hex_of("abc", 3, hex);
     CHECK_STR(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+    /* base64 form, as libcurl wants it after "sha256//" (known values: openssl dgst -sha256 -binary | base64) */
+    char b64[BB_SHA256_B64_LEN];
+    bb_sha256 bc;
+    uint8_t bd[BB_SHA256_DIGEST_LEN];
+    bb_sha256_init(&bc);
+    bb_sha256_final(&bc, bd);
+    bb_sha256_to_b64(bd, b64);
+    CHECK_STR(b64, "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=");
+    bb_sha256_init(&bc);
+    bb_sha256_update(&bc, "abc", 3);
+    bb_sha256_final(&bc, bd);
+    bb_sha256_to_b64(bd, b64);
+    CHECK_STR(b64, "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=");
     const char *two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
     hex_of(two, strlen(two), hex);
     CHECK_STR(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");

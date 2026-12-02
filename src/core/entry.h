@@ -9,7 +9,6 @@
 #include "bb_status.h"
 
 #define BB_NAME_MAX_LEN 255
-#define BB_MTIME_MAX_LEN 32
 #define BB_MAX_ENTRIES 2000
 
 typedef enum bb_entry_type {
@@ -24,8 +23,6 @@ typedef struct bb_entry {
     char *path;                 /* always the server-provided path, never rebuilt */
     bb_entry_type type;
     int64_t size;
-    char mtime[BB_MTIME_MAX_LEN];
-    bool hidden;
 } bb_entry;
 
 typedef struct bb_entry_list {
@@ -41,7 +38,7 @@ void bb_entry_list_free(bb_entry_list *l);
 
 /* Copies name and path into the list. */
 bb_status bb_entry_list_push(bb_entry_list *l, const char *name, const char *path,
-                             bb_entry_type type, int64_t size, const char *mtime, bool hidden);
+                             bb_entry_type type, int64_t size);
 
 /* Removes element i (frees its strings), keeping order. */
 void bb_entry_list_remove(bb_entry_list *l, size_t i);
