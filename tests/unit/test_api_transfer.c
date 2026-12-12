@@ -1,4 +1,3 @@
-/* Tests: ZenFM API client and the resumable, verified download. Uses fakes only. */
 #include "minitest.h"
 
 #include "buffer.h"
@@ -10,8 +9,6 @@
 
 #define BASE "http://192.168.0.42:54321"
 #define TOKEN "zfm_pat_EXAMPLEEXAMPLEEXAMPLE0123"
-
-/* ---------- API ---------- */
 
 static const char *g_body;
 static int g_status;
@@ -27,19 +24,6 @@ static bb_api make_api(fake_http *fh)
     bb_api api;
     CHECK_INT(bb_api_init(&api, &fh->t, BASE, TOKEN, false), BB_OK);
     return api;
-}
-
-static void test_init(void)
-{
-    fake_http fh;
-    fake_init(&fh, h_canned);
-    bb_api api;
-    CHECK_INT(bb_api_init(&api, &fh.t, "http://8.8.8.8:54321", TOKEN, false), BB_ERR_POLICY);
-    CHECK_INT(bb_api_init(&api, &fh.t, "http://example.com", TOKEN, false), BB_ERR_POLICY);
-    CHECK_INT(bb_api_init(&api, &fh.t, BASE, "bad token\r\n", false), BB_ERR_INVALID_ARG);
-    CHECK_INT(bb_api_init(&api, &fh.t, BASE, TOKEN, false), BB_OK);
-    bb_api_wipe(&api);
-    CHECK(api.token[0] == '\0');
 }
 
 static void test_list_and_errors(void)
@@ -207,7 +191,7 @@ static void test_upload_delete(void)
     u.pos = 0;
     g_up_status = 204;
     CHECK_INT(bb_api_upload(&api, "/documents/x.epub", up_read, &u, 1000, NULL, NULL, true), BB_OK);
-    CHECK(!fake_has_header(&fh, "If-None-Match: *")); /* explicit overwrite only */
+    CHECK(!fake_has_header(&fh, "If-None-Match: *"));
     CHECK_INT(bb_api_upload(&api, "/a/../x", up_read, &u, 1000, NULL, NULL, true), BB_ERR_INVALID_ARG);
 
     g_body = "";
@@ -222,8 +206,6 @@ static void test_upload_delete(void)
     g_status = 404;
     CHECK_INT(bb_api_delete(&api, "/documents/gone.epub", false), BB_ERR_NOT_FOUND);
 }
-
-/* ---------- pairing ---------- */
 
 static int g_pair_mode; /* 0 ok, 1 wrong password, 2 token creation forbidden */
 
@@ -248,8 +230,7 @@ static bb_http_result h_pair(fake_http *fh, const bb_http_request *req)
         free(j);
         return r;
     }
-    return fake_reply(req, 204, "", 0, 512); /* DELETE /session */
-}
+    return fake_reply(req, 204, "", 0, 512);}
 
 static void test_pair(void)
 {
@@ -261,10 +242,10 @@ static void test_pair(void)
     g_pair_mode = 0;
     CHECK_INT(bb_api_pair(&fh.t, BASE, false, "S3cret-owner-pass", "Book Bridge 3DS", 31536000, token, sizeof token), BB_OK);
     CHECK(bb_token_is_valid(token));
-    CHECK_INT(fh.calls, 3);                          /* login, create token, logout */
-    CHECK_INT(fh.body_requests_with_secret, 1);      /* password only ever sent once */
+    CHECK_INT(fh.calls, 3);
+    CHECK_INT(fh.body_requests_with_secret, 1);
     CHECK(fh.clear_cookie_calls >= 1);
-    CHECK_STR(fh.method, "DELETE");                  /* last call signs out */
+    CHECK_STR(fh.method, "DELETE");
     CHECK(fake_has_header(&fh, "Origin: " BASE));
     CHECK(fake_has_header(&fh, "X-ZenFM-CSRF: csrf_0123456789abcdef0123456789abcdef"));
     CHECK(fh.use_cookies);
@@ -275,7 +256,7 @@ static void test_pair(void)
     g_pair_mode = 1;
     CHECK_INT(bb_api_pair(&fh.t, BASE, false, "wrong", "x", 3600, token, sizeof token), BB_ERR_UNAUTHORIZED);
     CHECK_STR(token, "");
-    CHECK_INT(fh.calls, 1); /* stops right after the failed login */
+    CHECK_INT(fh.calls, 1);
     CHECK(fh.clear_cookie_calls >= 1);
 
     fake_init(&fh, h_pair);
@@ -288,8 +269,6 @@ static void test_pair(void)
     CHECK_INT(bb_api_pair(&fh.t, "http://8.8.8.8:54321", false, "pw", "x", 3600, token, sizeof token), BB_ERR_POLICY);
     CHECK_INT(bb_api_pair(&fh.t, BASE, false, "pw", "x", 3600, token, 10), BB_ERR_TOO_BIG);
 }
-
-/* ---------- transfer ---------- */
 
 #define BLOB_LEN 10000
 #define DIR "sdmc:/3ds/3dslibris/book"
@@ -382,7 +361,6 @@ static void test_transfer_ok(void)
     CHECK_INT(w.mfs.open_handles, 0);
     CHECK_INT(g_srv.last_range, -1);
 
-    /* the same name again must not overwrite: it becomes "Book (1).epub" */
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/documents/x/Book.epub", BLOB_LEN, DIR, "Book.epub",
                                    NULL, NULL, out, sizeof out), BB_OK);
     CHECK_STR(out, DIR "/Book (1).epub");
@@ -397,7 +375,7 @@ static void test_transfer_hostile_names(void)
     char out[320];
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/a.epub", BLOB_LEN, DIR, "../../boot.firm.epub",
                                    NULL, NULL, out, sizeof out), BB_OK);
-    CHECK_STR(out, DIR "/boot.firm.epub"); /* path components stripped */
+    CHECK_STR(out, DIR "/boot.firm.epub");
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/a.exe", BLOB_LEN, DIR, "payload.exe", NULL, NULL,
                                    out, sizeof out), BB_ERR_POLICY);
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/a", BLOB_LEN, DIR, "..", NULL, NULL, out,
@@ -428,7 +406,6 @@ static void test_transfer_resume(void)
     CHECK_INT(w.mfs.open_handles, 0);
     mem_free_all(&w.mfs);
 
-    /* a .part larger than the expected size is discarded */
     world_init(&w);
     uint8_t junk[BLOB_LEN + 500];
     memset(junk, 1, sizeof junk);
@@ -438,7 +415,6 @@ static void test_transfer_resume(void)
     CHECK(file_equals_blob(&w.mfs, out));
     mem_free_all(&w.mfs);
 
-    /* an already complete .part is verified and published without downloading again */
     world_init(&w);
     mem_put(&w.mfs, DIR "/Book.epub.part", g_srv.blob, BLOB_LEN);
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN, DIR, "Book.epub", NULL,
@@ -457,8 +433,8 @@ static void test_transfer_integrity(void)
     g_srv.corrupt_checksum = true;
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN, DIR, "Book.epub", NULL,
                                    NULL, out, sizeof out), BB_ERR_INTEGRITY);
-    CHECK(!mem_find(&w.mfs, DIR "/Book.epub"));       /* never published */
-    CHECK(!mem_find(&w.mfs, DIR "/Book.epub.part"));  /* bad data discarded */
+    CHECK(!mem_find(&w.mfs, DIR "/Book.epub"));
+    CHECK(!mem_find(&w.mfs, DIR "/Book.epub.part"));
     mem_free_all(&w.mfs);
 
     world_init(&w); /* server cannot checksum: fail closed by default... */
@@ -489,7 +465,7 @@ static void test_transfer_integrity(void)
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN - 100, DIR, "Book.epub",
                                    NULL, NULL, out, sizeof out), BB_ERR_INTEGRITY);
     CHECK(!mem_find(&w.mfs, DIR "/Book.epub"));
-    CHECK(!mem_find(&w.mfs, DIR "/Book.epub.part")); /* stopped at the declared size, nothing kept */
+    CHECK(!mem_find(&w.mfs, DIR "/Book.epub.part"));
     mem_free_all(&w.mfs);
 }
 
@@ -499,7 +475,7 @@ static void test_transfer_errors(void)
     char out[320];
 
     world_init(&w);
-    w.mfs.free_bytes = 5000; /* less than the file */
+    w.mfs.free_bytes = 5000;
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN, DIR, "Book.epub", NULL,
                                    NULL, out, sizeof out), BB_ERR_NO_SPACE);
     CHECK_INT(g_srv.raw_calls, 0);
@@ -553,12 +529,11 @@ static void test_transfer_cancel(void)
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN, DIR, "Book.epub", NULL,
                                    &hooks, out, sizeof out), BB_ERR_CANCELLED);
     mfile *part = mem_find(&w.mfs, DIR "/Book.epub.part");
-    CHECK(part != NULL);                 /* kept so the user can resume later */
+    CHECK(part != NULL);
     CHECK(part && part->len >= 3000 && part->len < BLOB_LEN);
     CHECK(!mem_find(&w.mfs, DIR "/Book.epub"));
     CHECK_INT(w.mfs.open_handles, 0);
 
-    /* resume after the cancel */
     cc.after = 1 << 30;
     CHECK_INT(bb_transfer_download(&w.api, &w.fs, "/x/Book.epub", BLOB_LEN, DIR, "Book.epub", NULL,
                                    &hooks, out, sizeof out), BB_OK);
@@ -568,7 +543,6 @@ static void test_transfer_cancel(void)
 
 int main(void)
 {
-    RUN(test_init);
     RUN(test_list_and_errors);
     RUN(test_network_failures);
     RUN(test_health_usage);

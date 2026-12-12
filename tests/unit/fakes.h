@@ -66,7 +66,7 @@ static void fake_init(fake_http *fh, fake_handler h)
     fh->handler = h;
 }
 
-static int fake_has_header(const fake_http *fh, const char *line)
+static inline int fake_has_header(const fake_http *fh, const char *line)
 {
     for (size_t i = 0; i < fh->n_headers; i++)
         if (strcmp(fh->headers[i], line) == 0) return 1;
@@ -98,7 +98,7 @@ static bb_http_result fake_reply(const bb_http_request *req, int status, const v
     return r;
 }
 
-static bb_http_result fake_neterr(void)
+static inline bb_http_result fake_neterr(void)
 {
     bb_http_result r = {0, true, false};
     return r;

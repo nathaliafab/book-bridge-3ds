@@ -1,13 +1,13 @@
 # Build environment for Book Bridge 3DS: devkitARM + 3DS portlibs + makerom + bannertool.
 FROM devkitpro/devkitarm
 
-# 3DS libraries the app links against (libctru, citro2d, libcurl, mbedtls, zlib)
+# 3DS libraries the app links against, plus tex3ds (mkbcfnt builds the heading font)
 RUN dkp-pacman -Syu --noconfirm && \
-    dkp-pacman -S --noconfirm 3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib
+    dkp-pacman -S --noconfirm 3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib tex3ds
 
 # Host compiler for `make -C tests test`, plus tools to build makerom/bannertool
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends build-essential cmake git ca-certificates && \
+    apt-get install -y --no-install-recommends build-essential cmake git ca-certificates zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
 # makerom (CIA packaging)
