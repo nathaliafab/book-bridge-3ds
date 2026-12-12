@@ -10,6 +10,7 @@
 #include <3ds.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #include "qr.h"
@@ -20,10 +21,10 @@
 #define CELL 4
 
 typedef struct stats {
-    unsigned frames;   /* frames received */
-    unsigned restarts; /* times the camera reported a lost buffer and was restarted */
-    Result rc;         /* last CAMU_SetReceiving result */
-    u64 t0;            /* when the scan started (ms), to tell "still starting" from "no frames" */
+    unsigned frames;
+    unsigned restarts;
+    Result rc;
+    u64 t0;
 } stats;
 
 static bool camera_start(u32 *max_bytes)
@@ -60,8 +61,8 @@ static void draw(const uint16_t *frame, bool have_frame, const stats *st)
 {
     ui_frame_begin();
     ui_select_top();
-    ui_clear(ui_rgb(0x10, 0x18, 0x17));
     if (have_frame) {
+        ui_clear(ui_color_ink());
         ui_rect(0, 0, CAM_W, CAM_H, ui_rgb(0, 0, 0));
         for (int cy = 0; cy < CAM_H / CELL; cy++) {
             for (int cx = 0; cx < CAM_W / CELL; cx++) {
@@ -70,35 +71,45 @@ static void draw(const uint16_t *frame, bool have_frame, const stats *st)
             }
         }
     } else {
-        ui_text_center(0, CAM_W, 100, 0.6f, ui_rgb(0xD7, 0xF3, 0xEA), "Starting the camera...");
+        ui_clear(ui_color_sky_bg());
+        ui_wave(200, 96, 140, 8);
+        ui_head_center(0, CAM_W, 150, 0.8f, ui_color_ink(), "Starting the camera...");
     }
-    /* viewfinder corners: a square, because QR codes are square */
-    u32 mint = ui_color_tint();
-    const float x0 = 120, y0 = 24, x1 = 280, y1 = 184, k = 28;
-    ui_line(x0, y0, x0 + k, y0, 4, mint); ui_line(x0, y0, x0, y0 + k, 4, mint);
-    ui_line(x1, y0, x1 - k, y0, 4, mint); ui_line(x1, y0, x1, y0 + k, 4, mint);
-    ui_line(x0, y1, x0 + k, y1, 4, mint); ui_line(x0, y1, x0, y1 - k, 4, mint);
-    ui_line(x1, y1, x1 - k, y1, 4, mint); ui_line(x1, y1, x1, y1 - k, 4, mint);
-    ui_rect(0, 208, CAM_W, 32, ui_color_dark());
-    ui_text_center(0, CAM_W, 216, 0.5f, ui_color_card(), "Point the camera at ZenFM's QR code");
+    float k = 28, pulse = have_frame ? 3.0f * sinf(ui_sec() * 4.0f) * 0.5f + 1.5f : 0.0f;
+    const float x0 = 120 - pulse, y0 = 24 - pulse, x1 = 280 + pulse, y1 = 184 + pulse;
+    for (int pass = 0; pass < (have_frame ? 2 : 0); pass++) {
+        u32 c = pass == 0 ? ui_color_ink() : ui_color_blush();
+        float t = pass == 0 ? 8.0f : 4.0f;
+        ui_line(x0, y0, x0 + k, y0, t, c); ui_line(x0, y0, x0, y0 + k, t, c);
+        ui_line(x1, y0, x1 - k, y0, t, c); ui_line(x1, y0, x1, y0 + k, t, c);
+        ui_line(x0, y1, x0 + k, y1, t, c); ui_line(x0, y1, x0, y1 - k, t, c);
+        ui_line(x1, y1, x1 - k, y1, t, c); ui_line(x1, y1, x1, y1 - k, t, c);
+        for (int i = 0; i < 4; i++) ui_circle(i & 1 ? x1 : x0, i & 2 ? y1 : y0, t / 2, c);
+    }
+    const char *cap = "Point the camera at ZenFM's QR code";
+    float cw = ui_text_width(0.45f, cap) + 28;
+    ui_round_rect((UI_TOP_W - cw) / 2 + 2, 204 + 2, cw, 26, 13, ui_color_ink());
+    ui_round_rect((UI_TOP_W - cw) / 2, 204, cw, 26, 13, ui_color_card());
+    ui_text_center_v((UI_TOP_W - cw) / 2, cw, 217, 0.45f, ui_color_ink(), cap);
 
     ui_select_bottom();
     ui_clear(ui_color_bg());
-    ui_text(14, 6, 0.6f, ui_color_ink(), "Scan QR code");
-    ui_text(14, 40, 0.45f, ui_color_ink(), "On the Kindle, open ZenFM and show the");
-    ui_text(14, 58, 0.45f, ui_color_ink(), "QR code with its address. Hold the 3DS");
-    ui_text(14, 76, 0.45f, ui_color_ink(), "20-30 cm away and keep it steady.");
-    ui_text(14, 110, 0.42f, ui_color_muted(), "The code only carries the address.");
-    ui_text(14, 126, 0.42f, ui_color_muted(), "You still enter the API token yourself.");
-    /* the top screen already says "Starting the camera..." until the first frame arrives */
-    if (have_frame) ui_text(14, 156, 0.45f, ui_color_primary(), "Looking for a QR code...");
-    /* camera diagnostics only when something is wrong: no frame after 3 s */
-    if (st->frames == 0 && osGetTime() - st->t0 > 3000) {
+    ui_head_center(0, UI_BOT_W, 24, 0.8f, ui_color_ink(), "Scan QR code");
+    ui_circle(160, 78, 26, ui_color_blush_bg());
+    ui_icon_camera(160, 78, 14, ui_color_blush());
+    ui_head_center(0, UI_BOT_W, 124, 0.55f, ui_color_ink(), have_frame ? "Looking for a QR code..." : "Starting...");
+    if (have_frame) ui_wave(160, 146, 96, 4);
+    bool broken = st->frames == 0 && osGetTime() - st->t0 > 3000;
+    if (!broken)
+        ui_text_wrap(24, 160, 272, 0.38f, ui_color_muted(),
+                     "On the Kindle, open ZenFM and show its QR code. Hold the 3DS 20-30 cm away. The code only carries the address.");
+    if (broken) {
         char diag[80];
         snprintf(diag, sizeof diag, "No image from the camera (error 0x%08X).", (unsigned)st->rc);
-        ui_text_fit(14, 176, 0.38f, ui_color_danger(), diag, 292);
+        ui_round_rect(8, 164, 304, 24, 12, ui_color_danger_bg());
+        ui_text_fit(16, 164 + 12 - 15.5f * 0.38f, 0.38f, ui_color_danger(), diag, 288);
     }
-    ui_button(12, 196, 296, 30, "B: Cancel", 0.55f, UI_BTN_OUTLINE);
+    ui_button_key(8, 200, 304, 30, "Cancel", "B", 0.6f, UI_BTN_QUIET);
     ui_frame_end();
 }
 
@@ -117,8 +128,8 @@ scan_result scan_qr(char *text, size_t text_size)
     stats st = {0, 0, 0, osGetTime()};
     bool have_frame = false;
     Handle ev = 0;
-    bool pending = false; /* a receive into frame[] is in flight */
-    Handle err_ev = 0;    /* signalled when the camera drops a buffer */
+    bool pending = false;
+    Handle err_ev = 0;
     if (R_FAILED(CAMU_GetBufferErrorInterruptEvent(&err_ev, PORT_CAM1))) err_ev = 0;
 
     while (aptMainLoop()) {
@@ -128,7 +139,7 @@ scan_result scan_qr(char *text, size_t text_size)
         if (down & KEY_TOUCH) {
             touchPosition tp;
             hidTouchRead(&tp);
-            if (ui_in(tp.px, tp.py, 12, 196, 296, 30)) break;
+            if (ui_in(tp.px, tp.py, 8, 200, 304, 30)) break;
         }
 
         if (!pending) {
@@ -145,7 +156,7 @@ scan_result scan_qr(char *text, size_t text_size)
                 break;
             }
         }
-        if (err_ev && R_SUCCEEDED(svcWaitSynchronization(err_ev, 0))) { /* lost data: restart the capture */
+        if (err_ev && R_SUCCEEDED(svcWaitSynchronization(err_ev, 0))) {
             if (pending) {
                 svcCloseHandle(ev);
                 pending = false;
