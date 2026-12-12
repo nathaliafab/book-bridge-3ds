@@ -15,11 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Run tests
+        run: make -C tests test
+
       - name: Build image
         run: docker compose build
-
-      - name: Run tests
-        run: docker compose run --rm builder make -C tests test
 
       - name: Build 3dsx and cia
         run: |
