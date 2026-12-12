@@ -12,6 +12,30 @@
 
 Books land where [3DSlibris](https://github.com/RigleGit/3dslibris) reads them (`sdmc:/3ds/3dslibris/book/`), talking to the HTTPS API of the [ZenFM](https://github.com/xZenLabs/zen-fm) KOReader plugin.
 
+<details>
+<summary><b>Screenshots</b></summary>
+<br>
+
+<table>
+  <tr>
+    <td align="center"><img src="images/01-connecting.jpg" width="250" alt="Connecting to the Kindle"><br><sub>Connecting to the Kindle</sub></td>
+    <td align="center"><img src="images/02-kindle-folders.jpg" width="250" alt="Browsing Kindle folders"><br><sub>Browsing Kindle folders</sub></td>
+    <td align="center"><img src="images/03-kindle-book-details.jpg" width="250" alt="A Kindle book and where it will be saved"><br><sub>A Kindle book and where it will be saved</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/04-book-cover-on-both-devices.jpg" width="250" alt="Cover, title and author from the EPUB"><br><sub>Cover, title and author from the EPUB</sub></td>
+    <td align="center"><img src="images/05-3ds-library.jpg" width="250" alt="3DS library with filters"><br><sub>3DS library with filters</sub></td>
+    <td align="center"><img src="images/06-carry-progress-dialog.jpg" width="250" alt="Carry the reading progress or not"><br><sub>Carry the reading progress or not</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/07-transfer-queue.jpg" width="250" alt="Transfer queue"><br><sub>Transfer queue</sub></td>
+    <td align="center"><img src="images/08-choose-progress.jpg" width="250" alt="Which progress to keep"><br><sub>Which progress to keep</sub></td>
+    <td align="center"><img src="images/09-progress-not-paginated.jpg" width="250" alt="Progress warning (book not paginated yet)"><br><sub>Progress warning (book not paginated yet)</sub></td>
+  </tr>
+</table>
+
+</details>
+
 ## Requirements
 
 * 3DS with CFW (to run `.3dsx` or install `.cia`).
