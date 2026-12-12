@@ -1,0 +1,59 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker compose build
+
+      - name: Run tests
+        run: docker compose run --rm builder make -C tests test
+
+      - name: Build 3dsx and cia
+        run: |
+          docker compose run --rm builder make
+          docker compose run --rm builder make cia
+
+      - name: Read version
+        id: ver
+        run: echo "v=$(sed -n 's/^VERSION *:= *//p' Makefile)" >> "$GITHUB_OUTPUT"
+
+      - name: QR code to install the cia (FBI > Remote Install > Scan QR code)
+        run: |
+          sudo apt-get install -y qrencode
+          url="https://github.com/${{ github.repository }}/releases/download/v${{ steps.ver.outputs.v }}/bookbridge.cia"
+          qrencode -s 10 -m 2 -o bookbridge-cia-qr.png "$url"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: bookbridge
+          path: |
+            bookbridge.3dsx
+            bookbridge.cia
+            bookbridge-cia-qr.png
+
+      - name: Create or update release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.ver.outputs.v }}"
+          files="bookbridge.3dsx bookbridge.cia bookbridge-cia-qr.png"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" $files --clobber
+          else
+            gh release create "$tag" $files --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
