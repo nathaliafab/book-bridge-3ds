@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Install zlib
+        run: sudo apt-get install -y zlib1g-dev
+
       - name: Run tests
         run: make -C tests test
 

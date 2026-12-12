@@ -296,6 +296,18 @@ void ui_text_center_v(float x, float w, float cy, float scale, u32 rgba, const c
 
 float ui_head_width(float scale, const char *text) { return text_w(g_head, g_head_norm, scale, text); }
 
+float ui_head_fit(float scale, float max_px, const char *text)
+{
+    float w = text_w(g_head, g_head_norm, scale, text);
+    return w > max_px && w > 0 ? scale * max_px / w : scale;
+}
+
+float ui_text_fit_scale(float scale, float max_px, const char *text)
+{
+    float w = text_w(NULL, 1.0f, scale, text);
+    return w > max_px && w > 0 ? scale * max_px / w : scale;
+}
+
 void ui_head(float x, float cy, float scale, u32 rgba, const char *text)
 {
     text_draw(g_head, g_head_norm, x, cy - (15.5f - HEAD_DY) * scale, scale, rgba, text);
@@ -518,7 +530,9 @@ void ui_button_key(float x, float y, float w, float h, const char *label, const 
     if (pressed && (style == UI_BTN_SOFT || style == UI_BTN_SKY || style == UI_BTN_BUTTER || style == UI_BTN_QUIET))
         ui_round_rect(x, y + dy, w, h, r, ui_alpha(ink, 0.08f));
     char buf[96];
-    fit_px(buf, sizeof buf, label, scale, w - 16 - (key ? 22 : 0), false, true);
+    float avail = w - 16 - (key ? 22 : 0);
+    scale = ui_head_fit(scale, avail, label);
+    fit_px(buf, sizeof buf, label, scale, avail, false, true);
     float cy = y + dy + h / 2, tw = ui_head_width(scale, buf);
     if (key) {
         float gx = x + w / 2 - (tw + 22) / 2;
@@ -808,6 +822,21 @@ void ui_hero(float cy, float speed)
         float s = 0.25f + 0.85f * sinf(PI_F * u); /* they shrink into the devices at both ends */
         ui_book(x, y, s, -35.0f + 70.0f * u, col[i]);
     }
+}
+
+void ui_image_draw(const void *tex, const void *subtex, float x, float y, float sx, float sy)
+{
+    C2D_Image img = {(C3D_Tex *)tex, (const Tex3DS_SubTexture *)subtex};
+    C2D_DrawImageAt(img, x, y, nz(), NULL, sx, sy);
+}
+
+void ui_cover_image(const void *tex, const void *subtex, float x, float y, float w, float h)
+{
+    const float sw = 2.4f;
+    ui_round_rect(x + 3, y + 3, w, h, 6, ui_color_ink());
+    rr_ink(x, y, w, h, 6, ui_color_card(), sw);
+    const Tex3DS_SubTexture *st = subtex;
+    ui_image_draw(tex, subtex, x + sw, y + sw, (w - 2 * sw) / st->width, (h - 2 * sw) / st->height);
 }
 
 void ui_cover(float x, float y, float w, float h, const char *name)

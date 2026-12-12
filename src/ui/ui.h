@@ -65,6 +65,9 @@ void ui_head(float x, float cy, float scale, u32 rgba, const char *text);
 void ui_head_center(float x, float w, float cy, float scale, u32 rgba, const char *text);
 void ui_head_right(float right_x, float cy, float scale, u32 rgba, const char *text);
 float ui_head_width(float scale, const char *text);
+/* The scale to use (<= scale) so the text is at most max_px wide. */
+float ui_head_fit(float scale, float max_px, const char *text);
+float ui_text_fit_scale(float scale, float max_px, const char *text);
 
 /* lead = extra room on the left for an icon. */
 float ui_pill_w(float scale, const char *text, float lead);
@@ -75,10 +78,12 @@ void ui_pill_line(float x, float y, float h, float scale, const char *text, u32 
 
 void ui_icon_check(float cx, float cy, float s, u32 rgba);
 void ui_icon_cross(float cx, float cy, float s, u32 rgba);
-void ui_icon_arrow(float cx, float cy, float s, bool down, u32 rgba);void ui_icon_arrow_right(float cx, float cy, float s, u32 rgba);
+void ui_icon_arrow(float cx, float cy, float s, bool down, u32 rgba);
+void ui_icon_arrow_right(float cx, float cy, float s, u32 rgba);
 void ui_icon_clock(float cx, float cy, float s, u32 rgba);
 void ui_icon_wifi(float x, float y, bool on, u32 rgba); /* top-left origin, 14x10 px */
-void ui_icon_alert(float cx, float cy, float r, u32 ring, u32 fill);void ui_icon_info(float cx, float cy, float r, u32 ring, u32 fill);
+void ui_icon_alert(float cx, float cy, float r, u32 ring, u32 fill);
+void ui_icon_info(float cx, float cy, float r, u32 ring, u32 fill);
 void ui_icon_chevron(float cx, float cy, float s, bool right, u32 rgba);
 void ui_icon_chevron_down(float cx, float cy, float s, u32 rgba);
 void ui_icon_folder(float x, float y, float w, u32 fill); /* 0.75 w tall */
@@ -130,6 +135,10 @@ void ui_kindle(float x, float y, float h);
 void ui_3ds(float x, float y, float w);
 void ui_book(float cx, float cy, float scale, float deg, u32 fill);
 void ui_cover(float x, float y, float w, float h, const char *name);
+/* Draws a C3D_Tex / Tex3DS_SubTexture pair (opaque here) with its top-left at x,y. */
+void ui_image_draw(const void *tex, const void *subtex, float x, float y, float sx, float sy);
+/* A cover picture in the same frame as ui_cover(): shadow, ink outline, rounded corners (baked in the picture). */
+void ui_cover_image(const void *tex, const void *subtex, float x, float y, float w, float h);
 
 /* cy = vertical middle of the devices. speed: 0.12 calm, 0.4 busy. */
 void ui_hero(float cy, float speed);

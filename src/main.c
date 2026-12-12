@@ -344,8 +344,8 @@ static void dismiss_intro(void)
 #define RECENT_H 23
 #define CONNECT_Y 172
 #define CONNECT_H 34
-#define FOOT_Y 212
-#define FOOT_H 24
+#define FOOT_Y 210
+#define FOOT_H 26
 #define SCAN_Y 84
 #define SCAN_H 44
 #define TYPE_Y 136
@@ -515,9 +515,9 @@ static void draw_selector(void)
     ui_card(8, SEL_Y, 304, SEL_H, ui_color_butter_bg());
     ui_kindle(20, SEL_Y + 6, 40);
     ui_text_fit(66, SEL_Y + 17 - 15.5f * 0.6f, 0.6f, ui_color_ink(), host, 178);
-    ui_text_fit(66, SEL_Y + 37 - 15.5f * 0.4f, 0.4f, ui_color_muted(), port, 178);
+    ui_text_fit(66, SEL_Y + 37 - 15.5f * 0.45f, 0.45f, ui_color_muted(), port, 178);
     ui_round_rect(250, SEL_Y + 14, 54, 24, 12, ui_color_card());
-    ui_head_center(250, 54, SEL_Y + 26, 0.45f, ui_color_ink(), "Edit");
+    ui_head_center(250, 54, SEL_Y + 26, 0.55f, ui_color_ink(), "Edit");
     pressed(8, SEL_Y, 304, SEL_H, 10);
 }
 
@@ -527,9 +527,9 @@ static void draw_token_row(void)
     if (set) ui_card(8, TOKEN_Y, 304, TOKEN_H, ui_color_card());
     else ui_frame(8, TOKEN_Y, 304, TOKEN_H, 10, ui_color_blush_bg(), ui_color_blush());
     ui_icon_lock(24, TOKEN_Y + 14, 6, set ? ui_color_butter() : ui_color_blush());
-    ui_head(40, TOKEN_Y + TOKEN_H / 2, 0.45f, ui_color_ink(), "API token");
+    ui_head(40, TOKEN_Y + TOKEN_H / 2, 0.52f, ui_color_ink(), "API token");
     if (set) ui_text_right(282, TOKEN_Y + TOKEN_H / 2 - 15.5f * 0.5f, 0.5f, ui_color_muted(), "************");
-    else ui_head_right(282, TOKEN_Y + TOKEN_H / 2, 0.45f, ui_color_ink(), "Add token");
+    else ui_head_right(282, TOKEN_Y + TOKEN_H / 2, 0.52f, ui_color_ink(), "Add token");
     chevron_edit(304, TOKEN_Y + TOKEN_H / 2, ui_color_muted());
     pressed(8, TOKEN_Y, 304, TOKEN_H, 10);
 }
@@ -546,40 +546,40 @@ static int recent_rows(const char *names[BB_MAX_RECENT], const char *urls[BB_MAX
 static void foot_tile(float x, float w, int kind, const char *label)
 {
     float dy = ui_tile(x, FOOT_Y, w, FOOT_H, ui_color_card(), NULL);
-    float cy = FOOT_Y + FOOT_H / 2 + dy, tw = ui_head_width(0.42f, label), gx = x + (w - (tw + 22)) / 2;
-    if (kind == 0) ui_icon_camera(gx + 8, cy, 7, ui_color_blush());
-    else if (kind == 1) ui_icon_gear(gx + 8, cy, 6, ui_color_lav());
-    else ui_icon_arrow_right(gx + 8, cy, 5.5f, ui_color_muted());
-    ui_head(gx + 22, cy, 0.42f, ui_color_ink(), label);
+    float cy = FOOT_Y + FOOT_H / 2 + dy, sc = ui_head_fit(0.64f, w - 42, label), tw = ui_head_width(sc, label), gx = x + (w - (tw + 28)) / 2;
+    if (kind == 0) ui_icon_camera(gx + 10, cy, 9.5f, ui_color_blush());
+    else if (kind == 1) ui_icon_gear(gx + 10, cy, 8.5f, ui_color_lav());
+    else ui_icon_arrow_right(gx + 10, cy, 7.5f, ui_color_muted());
+    ui_head(gx + 28, cy, sc, ui_color_ink(), label);
 }
 
 static void draw_bottom_home(void)
 {
     if (first_run_home()) {
         ui_head_center(0, UI_BOT_W, 26, 0.8f, ui_color_ink(), "Add your Kindle");
-        ui_text_center_v(0, UI_BOT_W, 52, 0.42f, ui_color_muted(), "Use ZenFM's QR code, or type the address.");
-        ui_button_key(8, SCAN_Y, 304, SCAN_H, "Scan QR code", "L", 0.7f, UI_BTN_PRIMARY);
-        ui_button_key(8, TYPE_Y, 304, TYPE_H, "Type the address instead", "X", 0.55f, UI_BTN_SOFT);
+        ui_text_center_v(0, UI_BOT_W, 54, ui_text_fit_scale(0.5f, 304, "Use ZenFM's QR code, or type the address."), ui_color_muted(), "Use ZenFM's QR code, or type the address.");
+        ui_button_key(8, SCAN_Y, 304, SCAN_H, "Scan QR code", "L", 0.85f, UI_BTN_PRIMARY);
+        ui_button_key(8, TYPE_Y, 304, TYPE_H, "Type the address instead", "X", 0.65f, UI_BTN_SOFT);
     } else {
         draw_selector();
         draw_token_row();
         const char *names[BB_MAX_RECENT], *urls[BB_MAX_RECENT];
         int n = recent_rows(names, urls);
-        if (n > 0) ui_head(14, 108, 0.4f, ui_color_muted(), "Recent");
+        if (n > 0) ui_head(14, 108, 0.5f, ui_color_muted(), "Recent");
         for (int i = 0; i < n; i++) {
             float y = RECENT_Y0 + (float)i * RECENT_PITCH, cy = y + RECENT_H / 2.0f;
             char h[64];
             host_of(urls[i], h, sizeof h);
             ui_card(8, y, 304, RECENT_H, ui_color_card());
             ui_circle(24, cy, 5, ui_color_sky());
-            float hw = ui_text_width(0.4f, h);
+            float hw = ui_text_width(0.45f, h);
             if (hw > 110) hw = 110;
-            ui_text_fit(304 - hw, cy - 15.5f * 0.4f, 0.4f, ui_color_muted(), h, hw);
-            ui_text_fit(38, cy - 15.5f * 0.45f, 0.45f, ui_color_ink(), names[i], 304 - hw - 10 - 38);
+            ui_text_fit(304 - hw, cy - 15.5f * 0.45f, 0.45f, ui_color_muted(), h, hw);
+            ui_text_fit(38, cy - 15.5f * 0.5f, 0.5f, ui_color_ink(), names[i], 304 - hw - 10 - 38);
             pressed(8, y, 304, RECENT_H, 10);
         }
         bool ready = g_cfg.token[0] != '\0';
-        ui_button_key(8, CONNECT_Y, 304, CONNECT_H, "Connect", ready ? "A" : NULL, 0.75f, ready ? UI_BTN_PRIMARY : UI_BTN_OFF);
+        ui_button_key(8, CONNECT_Y, 304, CONNECT_H, "Connect", ready ? "A" : NULL, 0.85f, ready ? UI_BTN_PRIMARY : UI_BTN_OFF);
     }
     foot_tile(8, 96, 0, "Scan QR");
     foot_tile(112, 96, 1, "Settings");
@@ -590,10 +590,10 @@ static void draw_bottom_intro(void)
 {
     ui_logo(118, 14, 84, true);
     ui_head_center(0, UI_BOT_W, 86, 0.95f, ui_color_ink(), "Welcome");
-    ui_text_wrap(24, 104, 272, 0.42f, ui_color_muted(),
+    ui_text_wrap(24, 104, 272, 0.46f, ui_color_muted(),
                  "Next you add your Kindle's address and an API token. Tap Help to see how.");
-    ui_button_key(8, 158, 304, 38, "Continue", "A", 0.7f, UI_BTN_PRIMARY);
-    ui_button_key(8, 204, 304, 28, "Help", "Y", 0.5f, UI_BTN_SOFT);
+    ui_button_key(8, 158, 304, 38, "Continue", "A", 0.8f, UI_BTN_PRIMARY);
+    ui_button_key(8, 204, 304, 28, "Help", "Y", 0.6f, UI_BTN_SOFT);
 }
 
 static void settings_row(int i, const char *label, const char *value, bool alert, bool selected)
@@ -601,9 +601,9 @@ static void settings_row(int i, const char *label, const char *value, bool alert
     float y = SET_Y0 + (float)i * SET_PITCH, cy = y + SET_H / 2.0f;
     if (selected) ui_frame(8, y, 304, SET_H, 10, ui_color_butter_bg(), ui_color_ink());
     else ui_card(8, y, 304, SET_H, ui_color_card());
-    ui_head(18, cy, 0.45f, ui_color_ink(), label);
-    float lw = ui_head_width(0.45f, label);
-    if (value) ui_text_fit_start(18 + lw + 10, cy - 15.5f * 0.42f, 0.42f, alert ? ui_color_danger() : ui_color_muted(), value, 278 - (18 + lw + 10));
+    ui_head(18, cy, 0.62f, ui_color_ink(), label);
+    float lw = ui_head_width(0.62f, label);
+    if (value) ui_text_fit_start(18 + lw + 10, cy - 15.5f * 0.55f, 0.55f, alert ? ui_color_danger() : ui_color_muted(), value, 278 - (18 + lw + 10));
     chevron_edit(304, cy, ui_color_muted());
     pressed(8, y, 304, SET_H, 10);
 }
@@ -617,7 +617,7 @@ static void draw_bottom_settings(void)
     settings_row(3, "Token from password", NULL, false, false);
     settings_row(4, "Safety notes", NULL, false, g_help_page == 1);
     settings_row(5, "How it works", NULL, false, g_help_page == 2);
-    ui_button_key(8, SET_CLOSE_Y, 304, 34, "Close", "B", 0.65f, UI_BTN_PRIMARY);
+    ui_button_key(8, SET_CLOSE_Y, 304, 34, "Close", "B", 0.75f, UI_BTN_PRIMARY);
 }
 
 #define TRUST_YES_Y 112

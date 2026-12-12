@@ -7,7 +7,7 @@ RUN dkp-pacman -Syu --noconfirm && \
 
 # Host compiler for `make -C tests test`, plus tools to build makerom/bannertool
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends build-essential cmake git ca-certificates && \
+    apt-get install -y --no-install-recommends build-essential cmake git ca-certificates zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
 # makerom (CIA packaging)

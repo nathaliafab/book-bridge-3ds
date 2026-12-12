@@ -18,12 +18,15 @@
 #include "entry.h"
 #include "filename.h"
 #include "library.h"
+#include "meta.h"
 #include "platform.h"
 #include "progress.h"
 #include "transfer.h"
 #include "ui.h"
 #include "url.h"
 #include "zenfm_api.h"
+
+#define ui_busy_run(...) (ui_meta_quiesce(), ui_busy_run(__VA_ARGS__))
 
 /* Button rectangles are written out in draw_* and again in tap_*: change both together. */
 #define ROWS 4
@@ -415,7 +418,7 @@ static void draw_badge(float x, float cy, const char *name)
     char ext[8];
     upper_ext(name, ext, sizeof ext);
     ui_round_rect(x, cy - 8, 36, 16, 8, ext_color(name));
-    ui_text_center_v(x, 36, cy, 0.34f, ui_color_ink(), ext);
+    ui_text_center_v(x, 36, cy, ui_text_fit_scale(0.42f, 32, ext), ui_color_ink(), ext);
 }
 
 static void bar_wave(float x, float y, float w, float h, float frac, u32 fill)
@@ -443,10 +446,11 @@ static void bar_wave(float x, float y, float w, float h, float frac, u32 fill)
 static void icon_label_button(float x, float y, float w, float h, int kind, const char *label)
 {
     float dy = ui_tile(x, y, w, h, ui_color_card(), NULL);
-    float cy = y + h / 2 + dy, tw = ui_head_width(0.42f, label), gx = x + (w - (tw + 20)) / 2;
-    if (kind == 0) ui_icon_chevron(gx + 5, cy, 4.5f, false, ui_color_ink());
-    else ui_icon_refresh(gx + 6, cy, 5.5f, ui_color_ink());
-    ui_head(gx + 20, cy, 0.42f, ui_color_ink(), label);
+    float sc = ui_head_fit(0.58f, w - 34, label);
+    float cy = y + h / 2 + dy, tw = ui_head_width(sc, label), gx = x + (w - (tw + 24)) / 2;
+    if (kind == 0) ui_icon_chevron(gx + 6, cy, 5.5f, false, ui_color_ink());
+    else ui_icon_refresh(gx + 7, cy, 6.5f, ui_color_ink());
+    ui_head(gx + 24, cy, sc, ui_color_ink(), label);
 }
 
 static void draw_row(const bb_row *r, float y, bool sel, bool queued)
@@ -467,13 +471,13 @@ static void draw_row(const bb_row *r, float y, bool sel, bool queued)
 
     bool other = (g.tab == TAB_KINDLE) ? (r->local != NULL) : (r->remote != NULL);
     const char *tag = g.tab == TAB_KINDLE ? "On 3DS" : "On Kindle";
-    float pw = other ? ui_pill_w(0.36f, tag, 12) : 0;
+    float pw = other ? ui_pill_w(0.42f, tag, 12) : 0;
     float right = other ? rx - 10 - pw - 8 : rx - 30 - 8;
-    ui_text_fit(x + 50, y + 2.5f, 0.44f, ui_color_ink(), title, right - (x + 50));
-    ui_text(x + 50, y + 16.0f, 0.34f, ui_color_muted(), sz);
+    ui_text_fit(x + 50, y + 1.0f, 0.5f, ui_color_ink(), title, right - (x + 50));
+    ui_text(x + 50, y + 17.0f, 0.36f, ui_color_muted(), sz);
     if (other) {
         float px = rx - 10 - pw;
-        ui_pill(px, cy - 9.5f, 19, 0.36f, tag, ui_color_mint(), ui_color_mint_deep(), 12);
+        ui_pill(px, cy - 10.5f, 21, 0.42f, tag, ui_color_mint(), ui_color_mint_deep(), 12);
         ui_icon_check(px + 10, cy, 3.5f, ui_color_mint_deep());
     } else if (queued) {
         ui_circle(rx - 20, cy, 10, ui_color_blush());
@@ -528,9 +532,9 @@ static void draw_bottom_list(void)
     bool kt = g.tab == TAB_KINDLE;
     ui_frame(kt ? 74 : 156, 6, 82, 28, 14, kt ? ui_color_butter() : ui_color_sky(), ui_color_ink());
     snprintf(lab, sizeof lab, "Kindle %u", (unsigned)g.n_k);
-    ui_head_center(74, 82, 20, 0.45f, ui_color_ink(), lab);
+    ui_head_center(74, 82, 20, ui_head_fit(0.6f, 70, lab), ui_color_ink(), lab);
     snprintf(lab, sizeof lab, "3DS %u", (unsigned)g.n_l);
-    ui_head_center(156, 82, 20, 0.45f, ui_color_ink(), lab);
+    ui_head_center(156, 82, 20, ui_head_fit(0.6f, 70, lab), ui_color_ink(), lab);
     icon_label_button(244, 6, 68, 28, 1, "Reload");
 
     if (g.tab == TAB_KINDLE) {
@@ -540,18 +544,24 @@ static void draw_bottom_list(void)
         char bc[200];
         breadcrumb(g.kdir, bc, sizeof bc);
         ui_card(40, 38, 272, 22, ui_color_card());
-        ui_text_fit_start(50, 49 - 15.5f * 0.42f, 0.42f, ui_color_ink(), bc, 254);
+        ui_text_fit_start(50, 49 - 15.5f * 0.5f, 0.5f, ui_color_ink(), bc, 254);
     } else {
-        float x = 8;
+        float x = 8, csc = 0.44f, tot = 0;
         for (int f = 0; f < F_COUNT; f++) {
             char c[40];
             snprintf(c, sizeof c, "%s %u", chip_name[f], (unsigned)chip_count(f));
-            float w = ui_text_width(0.4f, c) + 18;
+            tot += ui_text_width(0.44f, c) + 18 + 5;
+        }
+        if (tot - 5 > 304) csc = 0.44f * 304 / (tot - 5);
+        for (int f = 0; f < F_COUNT; f++) {
+            char c[40];
+            snprintf(c, sizeof c, "%s %u", chip_name[f], (unsigned)chip_count(f));
+            float w = ui_text_width(csc, c) + 18;
             g.chip_x[f] = x;
             g.chip_w[f] = w;
             if (g.filter == f) ui_round_rect(x, 38, w, 22, 11, ui_color_ink());
             else ui_round_rect(x, 38, w, 22, 11, ui_color_card());
-            ui_text_center_v(x, w, 49, 0.4f, g.filter == f ? ui_color_bg() : ui_color_ink(), c);
+            ui_text_center_v(x, w, 49, csc, g.filter == f ? ui_color_bg() : ui_color_ink(), c);
             x += w + 5;
         }
     }
@@ -593,22 +603,23 @@ static void draw_bottom_list(void)
     if (run_queue) snprintf(main_lab, sizeof main_lab, "Start queue (%d)", pend);
     else snprintf(main_lab, sizeof main_lab, "%s", g.tab == TAB_KINDLE ? "Download to 3DS" : "Send to Kindle");
     bool sync = can_sync(r);
-    ui_button_key(B1_X, BTN_Y, B1_W, BTN_H, main_lab, can_go ? "A" : NULL, 0.55f, can_go ? UI_BTN_PRIMARY : UI_BTN_OFF);
+    ui_button_key(B1_X, BTN_Y, B1_W, BTN_H, main_lab, can_go ? "A" : NULL, 0.72f, can_go ? UI_BTN_PRIMARY : UI_BTN_OFF);
     bool mv = can_copy(r) || sync;
     float dy = ui_tile(B2_X, BTN_Y, B2_W, BTN_H, mv ? ui_color_card() : ui_color_disabled(), NULL);
-    if (sync) ui_icon_refresh(B2_X + B2_W / 2, BTN_Y + BTN_H / 2 + dy, 7, ui_color_ink());
-    else ui_icon_arrow_right(B2_X + B2_W / 2, BTN_Y + BTN_H / 2 + dy, 7, mv ? ui_color_ink() : ui_color_muted());
+    if (sync) ui_icon_refresh(B2_X + B2_W / 2, BTN_Y + BTN_H / 2 + dy, 8.5f, ui_color_ink());
+    else ui_icon_arrow_right(B2_X + B2_W / 2, BTN_Y + BTN_H / 2 + dy, 8.5f, mv ? ui_color_ink() : ui_color_muted());
     dy = ui_tile(B3_X, BTN_Y, B3_W, BTN_H, is_book ? ui_color_danger_bg() : ui_color_disabled(), NULL);
-    ui_icon_trash(B3_X + B3_W / 2, BTN_Y + BTN_H / 2 + dy, 8, is_book ? ui_color_danger() : ui_color_muted());
+    ui_icon_trash(B3_X + B3_W / 2, BTN_Y + BTN_H / 2 + dy, 9.5f, is_book ? ui_color_danger() : ui_color_muted());
 }
 
-static void footer_hint(const char *t) { ui_text_center_v(0, UI_TOP_W, 226, 0.38f, ui_color_muted(), t); }
+static void footer_hint(const char *t) { ui_text_center_v(0, UI_TOP_W, 226, ui_text_fit_scale(0.45f, 388, t), ui_color_muted(), t); }
 
 static void draw_top_list(void)
 {
     top_chrome(g.tab == TAB_KINDLE ? "Kindle library" : "3DS library", tab_bg());
 
     const bb_row *r = cur();
+    if (!r || r->dir) ui_meta_track(NULL, NULL, 0, false, false);
     if (!r) {
         ui_icon_folder(168, 90, 64, ui_color_card());
         ui_head_center(0, UI_TOP_W, 176, 0.8f, ui_color_ink(), "Nothing selected");
@@ -619,10 +630,25 @@ static void draw_top_list(void)
         ui_text_wrap(124, 66, 264, 0.7f, ui_color_ink(), nm);
         ui_text_wrap(124, 120, 264, 0.45f, ui_color_muted(), "A folder on the Kindle. Tap it or press A to open.");
     } else {
-        ui_cover(22, 52, 100, 140, row_name(r));
+        const ui_meta *mt = NULL;
+        if (ext_is(row_name(r), "epub")) {
+            bool loc = r->local != NULL;
+            const bb_entry *e = loc ? r->local : r->remote;
+            mt = ui_meta_track(&g.api, e->path, e->size, !loc, !g.running && g.dlg == DLG_NONE);
+        } else {
+            ui_meta_track(NULL, NULL, 0, false, false);
+        }
+        if (mt && mt->has_cover) ui_meta_draw_cover(mt, 22, 52, 100, 140);
+        else ui_cover(22, 52, 100, 140, row_name(r));
         char title[160], sz[24], ext[8];
-        title_short(row_name(r), title, sizeof title, 34);
-        ui_text_wrap(COLX, 48, COLW, 0.6f, ui_color_ink(), title);
+        if (mt && mt->title[0]) {
+            fit(title, sizeof title, mt->title, 60);
+            ui_text_wrap(COLX, 46, COLW, 0.52f, ui_color_ink(), title);
+            if (mt->author[0]) ui_text_fit(COLX, 77, 0.42f, ui_color_muted(), mt->author, COLW);
+        } else {
+            title_short(row_name(r), title, sizeof title, 34);
+            ui_text_wrap(COLX, 48, COLW, 0.6f, ui_color_ink(), title);
+        }
         fmt_size(r->remote ? r->remote->size : r->local->size, sz, sizeof sz);
         upper_ext(row_name(r), ext, sizeof ext);
         float ew = ui_pill_w(0.42f, ext, 0);
@@ -643,17 +669,17 @@ static void draw_top_list(void)
             ui_icon_alert(COLX + 20, 151, 10, ui_color_butter_deep(), ui_color_card());
         }
         ui_text_fit(COLX + 38, 134, 0.5f, ui_color_ink(), head, COLW - 46);
-        ui_text_fit(COLX + 38, 152, 0.36f, ui_color_muted(), sub, COLW - 46);
+        ui_text_fit(COLX + 38, 152, 0.42f, ui_color_muted(), sub, COLW - 46);
 
         if (!both) {
             char dir[200];
             ui_card(COLX, 178, COLW, 38, ui_color_card());
             if (on_k) {
                 shown_dir(g.cfg->books_dir, dir, sizeof dir);
-                ui_text(COLX + 12, 181, 0.36f, ui_color_muted(), "Will be saved to");
+                ui_text(COLX + 12, 181, 0.42f, ui_color_muted(), "Will be saved to");
             } else {
                 shown_dir(g.kdir, dir, sizeof dir);
-                ui_text(COLX + 12, 181, 0.36f, ui_color_muted(), "Will be sent to Kindle folder");
+                ui_text(COLX + 12, 181, 0.42f, ui_color_muted(), "Will be sent to Kindle folder");
             }
             ui_text_fit(COLX + 12, 195, 0.48f, ui_color_ink(), dir, COLW - 24);
         }
@@ -699,17 +725,17 @@ static bool three_buttons(void)
 static void dlg_head(const char *title, const char *sub)
 {
     ui_head(12, 16, 0.7f, ui_color_ink(), title);
-    ui_text_fit(12, 30, 0.42f, ui_color_muted(), sub, 296);
+    ui_text_fit(12, 30, 0.48f, ui_color_muted(), sub, 296);
 }
 
-static void hint(float y, const char *t) { ui_text(12, y, 0.36f, ui_color_muted(), t); }
+static void hint(float y, const char *t) { ui_text(12, y, 0.42f, ui_color_muted(), t); }
 
 static void draw_three_buttons(void)
 {
     hint(150, "A: with progress   X: book only   B: cancel");
-    ui_button(8, DB_Y, 84, DB_H, "Cancel", 0.5f, UI_BTN_QUIET);
-    ui_button(98, DB_Y, 98, DB_H, "Book only", 0.5f, UI_BTN_SOFT);
-    ui_button(202, DB_Y, 110, DB_H, "With progress", 0.45f, UI_BTN_PRIMARY);
+    ui_button(8, DB_Y, 84, DB_H, "Cancel", 0.6f, UI_BTN_QUIET);
+    ui_button(98, DB_Y, 98, DB_H, "Book only", 0.6f, UI_BTN_SOFT);
+    ui_button(202, DB_Y, 110, DB_H, "With progress", 0.55f, UI_BTN_PRIMARY);
 }
 
 static void sync_card(float y, u32 bg, bool kindle, double pct, const char *label)
@@ -756,8 +782,8 @@ static void draw_progress_bottom(void)
                      g.dbook.on_k ? "The book itself is fine. Its reading position stays on the Kindle."
                                   : "The book itself is fine. Its reading position stays in 3DSlibris.");
         hint(150, "A: only the book   B: cancel");
-        ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.55f, UI_BTN_QUIET);
-        ui_button_key(126, DB_Y, 186, DB_H, "Only the book", "A", 0.55f, UI_BTN_PRIMARY);
+        ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.65f, UI_BTN_QUIET);
+        ui_button_key(126, DB_Y, 186, DB_H, "Only the book", "A", 0.65f, UI_BTN_PRIMARY);
     } else {
         dlg_head("Which progress to keep?", t);
         char a[48], b[48];
@@ -768,7 +794,7 @@ static void draw_progress_bottom(void)
         ui_text_wrap(12, 142, 296, 0.36f, ui_color_muted(),
                      "The other device is changed to match; highlights and notes are not touched. X: Kindle's, Y: 3DS's.");
         if (g.sync_why[0]) ui_text_wrap(12, 168, 296, 0.36f, ui_color_danger(), g.sync_why);
-        ui_button_key(8, DB_Y, 304, DB_H, "Cancel", "B", 0.55f, UI_BTN_QUIET);
+        ui_button_key(8, DB_Y, 304, DB_H, "Cancel", "B", 0.65f, UI_BTN_QUIET);
     }
 }
 
@@ -804,8 +830,8 @@ static void draw_dialog_bottom(void)
         char lab[40];
         if (n > 0) snprintf(lab, sizeof lab, "Delete %d cop%s", n, n == 1 ? "y" : "ies");
         else snprintf(lab, sizeof lab, "Pick a copy");
-        ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.55f, UI_BTN_QUIET);
-        ui_button_key(126, DB_Y, 186, DB_H, lab, n > 0 ? "A" : NULL, 0.55f, n > 0 ? UI_BTN_DANGER : UI_BTN_OFF);
+        ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.65f, UI_BTN_QUIET);
+        ui_button_key(126, DB_Y, 186, DB_H, lab, n > 0 ? "A" : NULL, 0.65f, n > 0 ? UI_BTN_DANGER : UI_BTN_OFF);
     } else {
         dlg_head(g.dbook.on_k ? "Move to the 3DS?" : "Move to the Kindle?", t);
         ui_card(8, 52, 304, 82, ui_color_card());
@@ -818,8 +844,8 @@ static void draw_dialog_bottom(void)
             draw_three_buttons();
         } else {
             hint(150, "A: move   B: cancel");
-            ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.55f, UI_BTN_QUIET);
-            ui_button_key(126, DB_Y, 186, DB_H, "Move", "A", 0.55f, UI_BTN_PRIMARY);
+            ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.65f, UI_BTN_QUIET);
+            ui_button_key(126, DB_Y, 186, DB_H, "Move", "A", 0.65f, UI_BTN_PRIMARY);
         }
     }
 }
@@ -960,8 +986,8 @@ static void draw_job_row(const job *j, float y)
     }
     }
     float ty = active ? y + 2 : y + 4;
-    ui_text_fit(tx, ty, 0.46f, ui_color_ink(), t, tmax);
-    ui_text_fit(tx, ty + (active ? 13.5f : 14.0f), 0.34f, ui_color_muted(), sub, tmax);
+    ui_text_fit(tx, ty, active ? 0.46f : 0.5f, ui_color_ink(), t, tmax);
+    ui_text_fit(tx, ty + (active ? 13.5f : 15.0f), active ? 0.36f : 0.42f, ui_color_muted(), sub, tmax);
 }
 
 static void draw_queue_bottom(void)
@@ -973,7 +999,7 @@ static void draw_queue_bottom(void)
     if (g.nq > 3) {
         char pos[48];
         snprintf(pos, sizeof pos, "%d-%d of %d", first + 1, first + 3, g.nq);
-        ui_text_right(308, 20 - 15.5f * 0.4f, 0.4f, ui_color_muted(), pos);
+        ui_text_right(308, 20 - 15.5f * 0.45f, 0.45f, ui_color_muted(), pos);
     }
     for (int k = 0; k < 3 && first + k < g.nq; k++) draw_job_row(&qv[first + k], (float)(QROW_Y0 + k * QROW_PITCH));
 
@@ -993,10 +1019,10 @@ static void draw_queue_bottom(void)
     }
     if (note[0]) {
         ui_card(8, 150, 304, 40, ui_color_card());
-        ui_text_wrap(18, 156, 284, 0.36f, ui_color_ink(), note);
+        ui_text_wrap(18, 156, 284, 0.42f, ui_color_ink(), note);
     }
-    ui_button(8, DB_Y, 130, DB_H, "Cancel all", 0.55f, g.running ? UI_BTN_DANGER_SOFT : UI_BTN_OFF);
-    ui_button_key(144, DB_Y, 168, DB_H, "Back to library", g.running ? NULL : "A", 0.55f, g.running ? UI_BTN_OFF : UI_BTN_PRIMARY);
+    ui_button(8, DB_Y, 130, DB_H, "Cancel all", 0.65f, g.running ? UI_BTN_DANGER_SOFT : UI_BTN_OFF);
+    ui_button_key(144, DB_Y, 168, DB_H, "Back to library", g.running ? NULL : "A", 0.65f, g.running ? UI_BTN_OFF : UI_BTN_PRIMARY);
 }
 
 static void draw_queue_top(void)
@@ -1742,6 +1768,7 @@ static bool queue_run(void)
     g.cancel_all = false;
     g.inline_run = false;
     ui_transition();
+    ui_meta_quiesce();
     bb_worker *w = bb_worker_start(queue_worker, NULL);
     if (w) {
         while (!bb_worker_done(w)) {
@@ -2084,6 +2111,7 @@ static bool repeat(bool down_now, bool held, int *count)
 bool browser_run(const bb_config *cfg)
 {
     memset(&g, 0, sizeof g);
+    ui_meta_clear();
     LightLock_Init(&g.lock);
     g.cfg = cfg;
     if (bb_api_init(&g.api, bb_platform_http(), cfg->base_url, cfg->token, false) != BB_OK) return false;
@@ -2184,6 +2212,7 @@ bool browser_run(const bb_config *cfg)
     bb_entry_list_free(&g.ll);
     free(g.rows);
     free(g.vis);
+    ui_meta_clear();
     bb_api_wipe(&g.api);
     return quit;
 }
