@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Run tests
         run: make -C tests test
@@ -36,7 +36,7 @@ jobs:
           url="https://github.com/${{ github.repository }}/releases/download/v${{ steps.ver.outputs.v }}/bookbridge.cia"
           qrencode -s 10 -m 2 -o bookbridge-cia-qr.png "$url"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: github.event_name == 'pull_request'
         with:
           name: bookbridge
