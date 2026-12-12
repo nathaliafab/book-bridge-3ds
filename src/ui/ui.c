@@ -7,7 +7,8 @@
 #include <string.h>
 
 #ifdef BB_HAVE_FONT
-#include "fredoka_bin.h"#endif
+#include "fredoka_bin.h"
+#endif
 
 #define PI_F 3.14159265f
 
@@ -172,7 +173,8 @@ void ui_frame(float x, float y, float w, float h, float r, u32 fill, u32 line)
 
 void ui_panel(float x, float y, float w, float h, float r, u32 fill)
 {
-    ui_round_rect(x + 2, y + 2, w, h, r, ui_color_ink());    ui_frame(x, y, w, h, r, fill, ui_color_ink());
+    ui_round_rect(x + 2, y + 2, w, h, r, ui_color_ink());
+    ui_frame(x, y, w, h, r, fill, ui_color_ink());
 }
 
 static void quad_rot(float cx, float cy, float w, float h, float deg, u32 rgba)
@@ -258,7 +260,8 @@ static void fit_px(char *out, size_t n, const char *s, float scale, float max_px
     off[nc] = i;
     fit_build(out, n, s, off, nc, nc, keep_end);
     if (nc == 0 || text_w(f, norm, scale, out) <= max_px) return;
-    size_t lo = 0, hi = nc - 1;    while (lo < hi) {
+    size_t lo = 0, hi = nc - 1;
+    while (lo < hi) {
         size_t mid = (lo + hi + 1) / 2;
         fit_build(out, n, s, off, nc, mid, keep_end);
         if (text_w(f, norm, scale, out) <= max_px) lo = mid;
@@ -372,7 +375,8 @@ void ui_icon_clock(float cx, float cy, float s, u32 rgba)
 void ui_icon_wifi(float x, float y, bool on, u32 rgba)
 {
     static const float radius[3] = {3.5f, 6.0f, 8.5f};
-    const float cx = x + 7.0f, by = y + 9.0f;    for (int r = 0; r < 3; r++) {
+    const float cx = x + 7.0f, by = y + 9.0f;
+    for (int r = 0; r < 3; r++) {
         float px = 0, py = 0;
         for (int i = 0; i <= 4; i++) {
             float a = (-45.0f + 22.5f * (float)i) * PI_F / 180.0f;
@@ -455,7 +459,8 @@ void ui_icon_trash(float cx, float cy, float s, u32 rgba)
 void ui_icon_refresh(float cx, float cy, float s, u32 rgba)
 {
     float px = 0, py = 0;
-    for (int i = 0; i <= 10; i++) {        float a = (-30.0f + 28.0f * (float)i) * PI_F / 180.0f;
+    for (int i = 0; i <= 10; i++) {
+    float a = (-30.0f + 28.0f * (float)i) * PI_F / 180.0f;
         float X = cx + s * cosf(a), Y = cy + s * sinf(a);
         if (i > 0) stroke(px, py, X, Y, rgba);
         px = X;
@@ -467,7 +472,8 @@ void ui_icon_refresh(float cx, float cy, float s, u32 rgba)
 void ui_icon_lock(float cx, float cy, float s, u32 fill)
 {
     float px = 0, py = 0;
-    for (int i = 0; i <= 8; i++) {        float a = (180.0f + 22.5f * (float)i) * PI_F / 180.0f;
+    for (int i = 0; i <= 8; i++) {
+    float a = (180.0f + 22.5f * (float)i) * PI_F / 180.0f;
         float X = cx + s * 0.55f * cosf(a), Y = cy - s * 0.2f + s * 0.55f * sinf(a);
         if (i > 0) stroke(px, py, X, Y, ui_color_ink());
         px = X;
@@ -510,7 +516,8 @@ void ui_button_key(float x, float y, float w, float h, const char *label, const 
         break;
     }
     if (pressed && (style == UI_BTN_SOFT || style == UI_BTN_SKY || style == UI_BTN_BUTTER || style == UI_BTN_QUIET))
-        ui_round_rect(x, y + dy, w, h, r, ui_alpha(ink, 0.08f));    char buf[96];
+        ui_round_rect(x, y + dy, w, h, r, ui_alpha(ink, 0.08f));
+    char buf[96];
     fit_px(buf, sizeof buf, label, scale, w - 16 - (key ? 22 : 0), false, true);
     float cy = y + dy + h / 2, tw = ui_head_width(scale, buf);
     if (key) {

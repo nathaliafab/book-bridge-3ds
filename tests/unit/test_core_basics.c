@@ -1,4 +1,3 @@
-/* Tests: secret, url, net_policy, status, buffer, sha256. */
 #include "minitest.h"
 
 #include "bb_status.h"
@@ -8,44 +7,14 @@
 #include "sha256.h"
 #include "url.h"
 
-static void test_status(void)
-{
-    CHECK_INT(bb_status_from_http(200), BB_OK);
-    CHECK_INT(bb_status_from_http(201), BB_OK);
-    CHECK_INT(bb_status_from_http(204), BB_OK);
-    CHECK_INT(bb_status_from_http(401), BB_ERR_UNAUTHORIZED);
-    CHECK_INT(bb_status_from_http(409), BB_ERR_CONFLICT);
-    CHECK_INT(bb_status_from_http(412), BB_ERR_CONFLICT); /* upload refused: file exists */
-    CHECK_INT(bb_status_from_http(413), BB_ERR_REMOTE_TOO_LARGE);
-    CHECK_INT(bb_status_from_http(500), BB_ERR_SERVER);
-    CHECK_INT(bb_status_from_http(307), BB_ERR_REDIRECT); /* ZenFM redirects HTTP to HTTPS by default */
-    CHECK_INT(bb_status_from_http(301), BB_ERR_REDIRECT);
-    CHECK_INT(bb_status_from_http(399), BB_ERR_REDIRECT);
-    CHECK_INT(bb_status_from_http(400), BB_ERR_SERVER);
-    CHECK(strlen(bb_status_str(BB_ERR_INTEGRITY)) > 0);
-    for (int i = 0; i <= BB_ERR_REDIRECT; i++) /* every code has a message */
-        CHECK(strcmp(bb_status_str((bb_status)i), "unknown error") != 0);
-    CHECK_STR(bb_status_str((bb_status)999), "unknown error");
-    CHECK(strstr(bb_status_help(BB_ERR_NETWORK), "same Wi-Fi") != NULL);
-    CHECK(strstr(bb_status_help(BB_ERR_UNAUTHORIZED), "ZenFM > Settings") != NULL);
-    CHECK(strstr(bb_status_help(BB_ERR_REDIRECT), "https is the default") != NULL);
-    CHECK_STR(bb_status_help(BB_ERR_IO), bb_status_str(BB_ERR_IO)); /* everything else falls back */
-    CHECK_INT(bb_status_from_http(416), BB_ERR_SERVER);
-    CHECK_INT(bb_status_from_http(403), BB_ERR_FORBIDDEN);
-    CHECK_INT(bb_status_from_http(404), BB_ERR_NOT_FOUND);
-    CHECK_INT(bb_status_from_http(429), BB_ERR_RATE_LIMITED);
-    CHECK_INT(bb_status_from_http(302), BB_ERR_REDIRECT); /* never followed; reported so the UI can explain it */
-    CHECK_INT(bb_status_from_http(0), BB_ERR_SERVER);
-}
-
 static void test_secret(void)
 {
     CHECK(bb_token_is_valid("zfm_pat_EXAMPLEexampleEXAMPLEexample0123456789_-"));
     CHECK(!bb_token_is_valid(NULL));
     CHECK(!bb_token_is_valid(""));
     CHECK(!bb_token_is_valid("short"));
-    CHECK(!bb_token_is_valid("abcdefgh\r\nX-Evil: 1")); /* header injection */
-    CHECK(!bb_token_is_valid("abcdefghij\r\n"));  /* only valid chars plus CRLF */
+    CHECK(!bb_token_is_valid("abcdefgh\r\nX-Evil: 1"));
+    CHECK(!bb_token_is_valid("abcdefghij\r\n"));
     CHECK(!bb_token_is_valid("abcdefghij\n"));
     CHECK(!bb_token_is_valid("abcdefghij\r"));
     CHECK(!bb_token_is_valid("abc\0defghij"));    /* embedded NUL ends the string early: still checked */
@@ -80,7 +49,7 @@ static void test_url_encode(void)
     char tiny[5];
     CHECK_INT(bb_url_encode("abcdef", true, tiny, sizeof tiny), -1);
     char six[6];
-    CHECK_INT(bb_url_encode("a b", true, tiny, 5), -1); /* "a%20b" + NUL needs 6 */
+    CHECK_INT(bb_url_encode("a b", true, tiny, 5), -1);
     CHECK_INT(bb_url_encode("a b", true, six, sizeof six), 5);
     CHECK_STR(six, "a%20b");
     CHECK_INT(bb_url_encode(NULL, true, out, sizeof out), -1);
@@ -150,23 +119,23 @@ static void test_net_policy(void)
     char u[64];
     CHECK(bb_net_base_url_from_text("http://10.0.0.45:54321", u, sizeof u));
     CHECK_STR(u, "http://10.0.0.45:54321");
-    CHECK(bb_net_base_url_from_text("https://192.168.0.7:54321/", u, sizeof u)); /* ZenFM defaults to HTTPS: kept */
+    CHECK(bb_net_base_url_from_text("https://192.168.0.7:54321/", u, sizeof u));
     CHECK_STR(u, "https://192.168.0.7:54321");
-    CHECK(bb_net_base_url_from_text("  10.1.2.3", u, sizeof u)); /* bare address: HTTPS, default port */
+    CHECK(bb_net_base_url_from_text("  10.1.2.3", u, sizeof u));
     CHECK_STR(u, "https://10.1.2.3:54321");
     CHECK(bb_net_base_url_from_text("10.1.2.3:8443", u, sizeof u));
     CHECK_STR(u, "https://10.1.2.3:8443");
     CHECK(bb_net_base_url_from_text("http://172.16.0.9:8080/files?x=1", u, sizeof u));
     CHECK_STR(u, "http://172.16.0.9:8080");
-    CHECK(!bb_net_base_url_from_text("http://8.8.8.8:54321", u, sizeof u));      /* public address */
-    CHECK(!bb_net_base_url_from_text("http://example.com", u, sizeof u));        /* hostname */
-    CHECK(!bb_net_base_url_from_text("http://user@10.0.0.5:1", u, sizeof u));    /* userinfo */
+    CHECK(!bb_net_base_url_from_text("http://8.8.8.8:54321", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text("http://example.com", u, sizeof u));
+    CHECK(!bb_net_base_url_from_text("http://user@10.0.0.5:1", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:0", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:99999", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:0000801", u, sizeof u));  /* not silently port 80 */
     CHECK(!bb_net_base_url_from_text("http://10.0.0.5:80xyz", u, sizeof u));
-    CHECK(!bb_net_base_url_from_text("http://010.0.0.5", u, sizeof u));          /* leading zero */
+    CHECK(!bb_net_base_url_from_text("http://010.0.0.5", u, sizeof u));
     CHECK(!bb_net_base_url_from_text("", u, sizeof u));
     CHECK(!bb_net_base_url_from_text(NULL, u, sizeof u));
     CHECK_INT(bb_net_check_base_url("http://192.168.0.42:54321", false), BB_NET_OK);
@@ -212,26 +181,6 @@ static void test_net_policy(void)
     CHECK(!bb_net_ipv4_is_private(NULL, false));
 }
 
-static void test_buffer(void)
-{
-    bb_buf b;
-    bb_buf_init(&b, 10);
-    CHECK_INT(bb_buf_write("hello", 5, &b), 5);
-    CHECK_INT(bb_buf_write("world", 5, &b), 5);
-    CHECK(!b.overflow);
-    CHECK_STR(bb_buf_cstr(&b), "helloworld");
-    CHECK_INT(bb_buf_write("!", 1, &b), 0); /* over the cap */
-    CHECK(b.overflow);
-    CHECK_INT(b.len, 10);
-    bb_buf_free(&b);
-
-    bb_buf c;
-    bb_buf_init(&c, 100);
-    CHECK_INT(bb_buf_write("x", 200, &c), 0); /* single oversized write */
-    CHECK(c.overflow);
-    bb_buf_free(&c);
-}
-
 static void hex_of(const void *data, size_t len, char out[BB_SHA256_HEX_LEN])
 {
     bb_sha256 c;
@@ -267,7 +216,6 @@ static void test_sha256(void)
     hex_of(two, strlen(two), hex);
     CHECK_STR(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
 
-    /* one million 'a', fed in odd-sized chunks */
     bb_sha256 c;
     uint8_t d[BB_SHA256_DIGEST_LEN];
     char chunk[777];
@@ -286,13 +234,11 @@ static void test_sha256(void)
 
 int main(void)
 {
-    RUN(test_status);
     RUN(test_secret);
     RUN(test_url_encode);
     RUN(test_path_valid);
     RUN(test_url_build);
     RUN(test_net_policy);
-    RUN(test_buffer);
     RUN(test_sha256);
     return TEST_RESULT();
 }

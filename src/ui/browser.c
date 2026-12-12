@@ -396,7 +396,6 @@ static void top_chrome(const char *left, u32 bg)
 }
 
 static u32 tab_bg(void) { return g.tab == TAB_KINDLE ? ui_color_butter_bg() : ui_color_sky_bg(); }
-static u32 tab_color(void) { return g.tab == TAB_KINDLE ? ui_color_butter() : ui_color_sky(); }
 
 static void upper_ext(const char *name, char *ext, size_t n)
 {
