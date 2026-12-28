@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LicenseRef-TBD
- * Library screen: Kindle and 3DS tabs; copy, move and delete in both directions; transfer queue. */
+ * Library screen: KOReader and 3DS tabs; copy, move and delete in both directions; transfer queue. */
 #ifndef BB_BROWSER_H
 #define BB_BROWSER_H
 

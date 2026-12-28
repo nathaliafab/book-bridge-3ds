@@ -15,6 +15,7 @@
 #define EPC_MAX_INDEX (4u * 1024 * 1024)
 #define EPC_MAX_PAGES 50000u         /* the limit 3DSlibris itself enforces */
 #define XML_FIELD_MAX 300            /* longest file or folder name we look for */
+#define VIRTUAL_PAGES 10000u         /* total used for a book 3DSlibris has not paginated; it rescales it */
 
 static size_t find_at(const char *h, size_t hl, size_t from, const char *needle)
 {
@@ -50,24 +51,40 @@ double bb_progress_from_page(uint32_t page, uint32_t pages)
 
 /* ------------------------------------------------------------------ KOReader */
 
-bb_status bb_kr_parse(const char *lua, size_t len, bb_kr_meta *out)
+/* The number after "key" in a Lua table dump. */
+static bool lua_num(const char *lua, size_t len, const char *key, double *out)
 {
-    if (!lua || !out) return BB_ERR_INVALID_ARG;
-    memset(out, 0, sizeof *out);
-    size_t k = find_at(lua, len, 0, "\"percent_finished\"");
-    if (k == NPOS) return BB_ERR_PARSE;
-    size_t i = k + strlen("\"percent_finished\"");
-    while (i < len && (lua[i] == ']' || lua[i] == ' ' || lua[i] == '=' || lua[i] == '\t')) i++;
+    char pat[40];
+    snprintf(pat, sizeof pat, "\"%s\"]", key);
+    size_t k = find_at(lua, len, 0, pat);
+    if (k == NPOS) return false;
+    size_t i = k + strlen(pat);
+    while (i < len && (lua[i] == ' ' || lua[i] == '=' || lua[i] == '\t')) i++;
     char num[32];
     size_t n = 0;
     while (i < len && n + 1 < sizeof num && lua[i] && (isdigit((unsigned char)lua[i]) || strchr(".eE+-", lua[i])))
         num[n++] = lua[i++];
     num[n] = '\0';
-    if (n == 0) return BB_ERR_PARSE;
     char *end = NULL;
-    double v = strtod(num, &end);
-    if (end == num || v < 0.0 || v > 1.0) return BB_ERR_PARSE;
-    out->percent = v;
+    *out = strtod(num, &end);
+    return end != num;
+}
+
+static uint32_t lua_page(const char *lua, size_t len, const char *key)
+{
+    double v;
+    return lua_num(lua, len, key, &v) && v >= 1 && v <= 1e6 ? (uint32_t)v : 0;
+}
+
+bb_status bb_kr_parse(const char *lua, size_t len, bb_kr_meta *out)
+{
+    if (!lua || !out) return BB_ERR_INVALID_ARG;
+    memset(out, 0, sizeof *out);
+    double v;
+    out->percent = lua_num(lua, len, "percent_finished", &v) && v >= 0.0 && v <= 1.0 ? v : -1.0;
+    out->page = lua_page(lua, len, "last_page");
+    out->pages = lua_page(lua, len, "doc_pages");
+    if (out->percent < 0 && out->page == 0) return BB_ERR_PARSE;
 
     size_t props = find_at(lua, len, 0, "\"doc_props\"");
     if (props != NPOS) {
@@ -84,20 +101,21 @@ bb_status bb_kr_parse(const char *lua, size_t len, bb_kr_meta *out)
     return BB_OK;
 }
 
-size_t bb_kr_build(char *out, size_t cap, double percent)
+size_t bb_kr_build(char *out, size_t cap, bb_kr_pos pos)
 {
-    if (percent < 0) percent = 0;
-    if (percent > 1) percent = 1;
+    double pct = pos.percent < 0 ? 0 : pos.percent > 1 ? 1 : pos.percent;
+    char where[96];
+    if (pos.page) snprintf(where, sizeof where, "    [\"last_page\"] = %u,\n", (unsigned)pos.page);
+    else snprintf(where, sizeof where, "    [\"last_percent\"] = %.6f,\n    [\"percent_finished\"] = %.6f,\n", pct, pct);
     int n = snprintf(out, cap,
                      "-- Written by Book Bridge 3DS: the reading position was carried over from the 3DS.\n"
                      "return {\n"
-                     "    [\"last_percent\"] = %.6f,\n"
-                     "    [\"percent_finished\"] = %.6f,\n"
+                     "%s"
                      "    [\"summary\"] = {\n"
                      "        [\"status\"] = \"%s\",\n"
                      "    },\n"
                      "}\n",
-                     percent, percent, percent >= 0.999 ? "complete" : "reading");
+                     where, !pos.page && pct >= 0.999 ? "complete" : "reading");
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
 }
 
@@ -108,11 +126,7 @@ bb_status bb_kr_meta_path(const char *book_path, char *out, size_t out_size)
     bb_status r = bb_library_sdr_path(book_path, sdr, sizeof sdr);
     if (r != BB_OK) return r;
     const char *dot = strrchr(book_path, '.');
-    char ext[16];
-    size_t n = 0;
-    for (const char *p = dot + 1; *p && n + 1 < sizeof ext; p++) ext[n++] = (char)tolower((unsigned char)*p);
-    ext[n] = '\0';
-    int w = snprintf(out, out_size, "%s/metadata.%s.lua", sdr, ext);
+    int w = snprintf(out, out_size, "%s/metadata.%s.lua", sdr, dot + 1);
     return (w > 0 && (size_t)w < out_size) ? bb_path_is_valid(out) ? BB_OK : BB_ERR_INVALID_ARG : BB_ERR_TOO_BIG;
 }
 
@@ -164,7 +178,7 @@ static bool replace_num(char *b, size_t *len, size_t cap, const char *key, const
     size_t k = find_at(b, *len, 0, key);
     if (k == NPOS) return false;
     size_t s = k + strlen(key);
-    while (s < *len && (b[s] == ']' || b[s] == ' ' || b[s] == '=' || b[s] == '\t')) s++;
+    while (s < *len && (b[s] == ' ' || b[s] == '=' || b[s] == '\t')) s++;
     size_t e = s;
     while (e < *len && b[e] && (isdigit((unsigned char)b[e]) || strchr(".eE+-", b[e]))) e++;
     size_t tl = strlen(text);
@@ -200,28 +214,48 @@ static bool insert_after_open(char *b, size_t *len, size_t cap, const char *line
     return true;
 }
 
-bb_status bb_kr_patch(const char *lua, size_t len, double percent, char **out, size_t *out_len)
+uint32_t bb_kr_total(const bb_kr_meta *m)
+{
+    if (m->pages) return m->pages;
+    return m->page && m->percent > 0 ? (uint32_t)((double)m->page / m->percent + 0.5) : 0;
+}
+
+/* Replaces the number of a key, or adds the key. */
+static bool set_num(char *b, size_t *len, size_t cap, const char *key, const char *num)
+{
+    char quoted[40], line[96];
+    snprintf(quoted, sizeof quoted, "\"%s\"]", key);
+    if (replace_num(b, len, cap, quoted, num)) return true;
+    snprintf(line, sizeof line, "    [\"%s\"] = %s,\n", key, num);
+    return insert_after_open(b, len, cap, line);
+}
+
+bb_status bb_kr_patch(const char *lua, size_t len, bb_kr_pos pos, char **out, size_t *out_len)
 {
     if (!lua || !out || !out_len) return BB_ERR_INVALID_ARG;
-    if (percent < 0) percent = 0;
-    if (percent > 1) percent = 1;
+    double pct = pos.percent < 0 ? 0 : pos.percent > 1 ? 1 : pos.percent;
     size_t cap = len + 256, n = len;
     char *b = malloc(cap + 1);
     if (!b) return BB_ERR_NOMEM;
     memcpy(b, lua, len);
     b[n] = '\0';
-    char num[32], line[96];
-    snprintf(num, sizeof num, "%.6f", percent);
-    drop_line_with(b, &n, "\"last_xpointer\"");
-    static const char *const keys[2] = {"percent_finished", "last_percent"};
+    char num[32];
     bool ok = true;
-    for (int i = 0; i < 2 && ok; i++) {
-        char key[40];
-        snprintf(key, sizeof key, "\"%s\"", keys[i]);
-        if (!replace_num(b, &n, cap, key, num)) {
-            snprintf(line, sizeof line, "    [\"%s\"] = %s,\n", keys[i], num);
-            ok = insert_after_open(b, &n, cap, line);
+    if (pos.page) {
+        bb_kr_meta old;
+        uint32_t total = bb_kr_parse(lua, len, &old) == BB_OK ? bb_kr_total(&old) : 0;
+        snprintf(num, sizeof num, "%u", (unsigned)pos.page);
+        ok = set_num(b, &n, cap, "last_page", num);
+        if (total >= pos.page) {
+            snprintf(num, sizeof num, "%.6f", bb_progress_from_page(pos.page, total));
+            ok = ok && set_num(b, &n, cap, "percent_finished", num);
+        } else {
+            drop_line_with(b, &n, "\"percent_finished\"]"); /* KOReader works it out when it opens the book */
         }
+    } else {
+        snprintf(num, sizeof num, "%.6f", pct);
+        drop_line_with(b, &n, "\"last_xpointer\"]");
+        ok = set_num(b, &n, cap, "percent_finished", num) && set_num(b, &n, cap, "last_percent", num);
     }
     if (!ok) {
         free(b);
@@ -248,19 +282,19 @@ static size_t mem_read(void *dst, size_t cap, void *ctx)
     return n;
 }
 
-bb_status bb_kr_write(bb_api *api, const char *meta_path, double percent)
+bb_status bb_kr_write(bb_api *api, const char *meta_path, bb_kr_pos pos)
 {
     char *text = NULL, *out = NULL;
     size_t len = 0, out_len = 0;
     bool overwrite = false;
     bb_status r = download_text(api, meta_path, &text, &len);
-    if (r == BB_OK) { /* the Kindle already has one: change only the position */
-        r = bb_kr_patch(text, len, percent, &out, &out_len);
+    if (r == BB_OK) { /* change only the position */
+        r = bb_kr_patch(text, len, pos, &out, &out_len);
         free(text);
         overwrite = true;
     } else if (r == BB_ERR_NOT_FOUND) { /* none yet: create a minimal one */
         out = malloc(512);
-        out_len = out ? bb_kr_build(out, 512, percent) : 0;
+        out_len = out ? bb_kr_build(out, 512, pos) : 0;
         r = out_len ? BB_OK : BB_ERR_NOMEM;
     }
     if (r != BB_OK) {
@@ -542,75 +576,125 @@ static bool book_matches(const char *xml, size_t i, size_t e, const char *file, 
     return strcmp(f, file) == 0 && strcmp(d, folder) == 0;
 }
 
-bb_status bb_dsl_xml_get_page(const char *xml, size_t len, const char *file, const char *folder, uint32_t *page)
+static uint32_t attr_num(const char *tag, size_t tl, const char *name)
 {
-    if (!xml || !file || !folder || !page) return BB_ERR_INVALID_ARG;
+    char v[16], *end;
+    size_t a, b;
+    if (!attr_get(tag, tl, name, v, sizeof v, &a, &b)) return 0;
+    unsigned long n = strtoul(v, &end, 10);
+    return end != v && *end == '\0' && v[0] != '-' && n <= 0xFFFF ? (uint32_t)n : 0; /* the limit 3DSlibris uses */
+}
+
+bb_status bb_dsl_xml_get_pos(const char *xml, size_t len, const char *file, const char *folder, bb_dsl_pos *out)
+{
+    if (!xml || !file || !folder || !out) return BB_ERR_INVALID_ARG;
+    memset(out, 0, sizeof *out);
+    bb_status r = BB_ERR_NOT_FOUND;
     size_t pos = 0, e;
-    while (next_book(xml, len, &pos, &e)) {
+    while (r != BB_OK && next_book(xml, len, &pos, &e)) {
         if (book_matches(xml, pos, e, file, folder)) {
-            char v[16];
-            size_t a, b;
-            *page = attr_get(xml + pos, e - pos, "page", v, sizeof v, &a, &b) ? (uint32_t)strtoul(v, NULL, 10) : 0;
-            return BB_OK;
+            r = BB_OK;
+            out->page = attr_num(xml + pos, e - pos, "page");
+            out->pages = attr_num(xml + pos, e - pos, "pages");
+            size_t close = xml[e - 1] == '/' ? e : find_at(xml, len, e, "</book>");
+            if (close == NPOS) close = e;
+            for (size_t i = e; (i = find_at(xml, close, i, "<bookmark ")) != NPOS;) {
+                size_t be = i;
+                while (be < close && xml[be] != '>') be++;
+                uint32_t bm = attr_num(xml + i, be - i, "page");
+                if (bm > out->max_bookmark) out->max_bookmark = bm;
+                i = be;
+            }
         }
         pos = e;
     }
-    return BB_ERR_NOT_FOUND;
+    return r;
 }
 
-bb_status bb_dsl_xml_set_page(const char *xml, size_t len, const char *file, const char *folder, uint32_t page,
-                              char **out, size_t *out_len)
+/* Sets an attribute of the tag starting at tag. */
+static bool set_attr(char *buf, size_t *len, size_t cap, size_t tag, const char *name, uint32_t value)
+{
+    char text[40];
+    size_t e = tag, a, b, tl;
+    char old[16];
+    while (e < *len && buf[e] != '>') e++;
+    if (e >= *len) return false;
+    if (attr_get(buf + tag, e - tag, name, old, sizeof old, &a, &b)) {
+        tl = (size_t)snprintf(text, sizeof text, "%u", (unsigned)value);
+        a += tag;
+        b += tag;
+    } else {
+        tl = (size_t)snprintf(text, sizeof text, " %s=\"%u\"", name, (unsigned)value);
+        a = b = buf[e - 1] == '/' ? e - 1 : e;
+    }
+    if (*len - (b - a) + tl + 1 > cap) return false;
+    memmove(buf + a + tl, buf + b, *len - b);
+    memcpy(buf + a, text, tl);
+    *len = *len - (b - a) + tl;
+    return true;
+}
+
+bb_status bb_dsl_xml_set_pos(const char *xml, size_t len, const char *file, const char *folder, uint32_t page,
+                             uint32_t pages, char **out, size_t *out_len)
 {
     if (!xml || !file || !folder || !out || !out_len || page == 0) return BB_ERR_INVALID_ARG;
     if (strlen(file) > XML_FIELD_MAX || strlen(folder) > XML_FIELD_MAX) return BB_ERR_TOO_BIG;
-    char *buf = malloc(len + 4096);
+    size_t cap = len + 4200, o = len, pos = 0, e;
+    char *buf = malloc(cap);
     if (!buf) return BB_ERR_NOMEM;
-    char pg[16];
-    snprintf(pg, sizeof pg, "%u", (unsigned)page);
-    size_t pos = 0, e, o = 0;
-    while (next_book(xml, len, &pos, &e)) {
-        if (book_matches(xml, pos, e, file, folder)) {
-            char v[16];
-            size_t a, b;
-            if (attr_get(xml + pos, e - pos, "page", v, sizeof v, &a, &b)) { /* replace the number */
-                size_t vs = pos + a, ve = pos + b;
-                memcpy(buf, xml, vs);
-                o = vs;
-                o += (size_t)snprintf(buf + o, 16, "%s", pg);
-                memcpy(buf + o, xml + ve, len - ve);
-                o += len - ve;
-            } else { /* add the attribute before the closing > (or />) */
-                size_t ins = e;
-                if (ins > pos && xml[ins - 1] == '/') ins--;
-                memcpy(buf, xml, ins);
-                o = ins;
-                o += (size_t)snprintf(buf + o, 32, " page=\"%s\"", pg);
-                memcpy(buf + o, xml + ins, len - ins);
-                o += len - ins;
-            }
-            buf[o] = '\0';
-            *out = buf;
-            *out_len = o;
-            return BB_OK;
-        }
-        pos = e;
+    memcpy(buf, xml, len);
+    bool found = false;
+    while (!found && next_book(xml, len, &pos, &e)) {
+        found = book_matches(xml, pos, e, file, folder);
+        if (!found) pos = e;
     }
-    /* no entry yet: add one before </books> */
-    size_t end = find_at(xml, len, 0, "</books>");
-    if (end == NPOS) { free(buf); return BB_ERR_PARSE; }
-    char ef[XML_FIELD_MAX * 6 + 8], ed[XML_FIELD_MAX * 6 + 8];
-    xml_esc(file, ef, sizeof ef);
-    xml_esc(folder, ed, sizeof ed);
-    memcpy(buf, xml, end);
-    o = end;
-    int w = snprintf(buf + o, 4000, "\t<book file=\"%s\" folder=\"%s\" page=\"%s\">\n\t\t</book>\n\t", ef, ed, pg);
-    if (w < 0 || w >= 4000) { free(buf); return BB_ERR_TOO_BIG; } /* a truncated snprintf must not size the copy below */
-    o += (size_t)w;
-    memcpy(buf + o, xml + end, len - end);
-    o += len - end;
+    if (!found) { /* no entry yet: add one before </books> */
+        size_t end = find_at(xml, len, 0, "</books>");
+        if (end == NPOS) { free(buf); return BB_ERR_PARSE; }
+        char ef[XML_FIELD_MAX * 6 + 8], ed[XML_FIELD_MAX * 6 + 8];
+        xml_esc(file, ef, sizeof ef);
+        xml_esc(folder, ed, sizeof ed);
+        int w = snprintf(buf + end, 4000, "\t<book file=\"%s\" folder=\"%s\">\n\t\t</book>\n\t", ef, ed);
+        if (w < 0 || w >= 4000) { free(buf); return BB_ERR_TOO_BIG; } /* a truncated snprintf must not size the copy below */
+        memcpy(buf + end + w, xml + end, len - end);
+        o = len + (size_t)w;
+        pos = end + 1;
+    }
+    bool has_total = found && find_at(xml + pos, e - pos, 0, " pages=\"") != NPOS;
+    bool ok = set_attr(buf, &o, cap, pos, "page", page) &&
+              ((!pages && !has_total) || set_attr(buf, &o, cap, pos, "pages", pages)); /* a stale total would move the page */
+    if (!ok) { free(buf); return BB_ERR_TOO_BIG; }
     buf[o] = '\0';
     *out = buf;
     *out_len = o;
+    return BB_OK;
+}
+
+static bool total_ok(const bb_dsl_pos *p) { return p->pages > 0 && p->page <= p->pages && p->max_bookmark <= p->pages; }
+
+bool bb_dsl_pos_percent(const bb_dsl_pos *pos, double *percent)
+{
+    if (pos->page == 0 || !total_ok(pos)) return false;
+    *percent = bb_progress_from_page(pos->page, pos->pages);
+    return true;
+}
+
+bb_status bb_dsl_place(const bb_dsl_pos *cur, double percent, uint32_t known_page, uint32_t known_pages,
+                       uint32_t *page, uint32_t *pages)
+{
+    bool known = known_page > 0 && known_pages > 0;
+    if (!known && cur->max_bookmark && !total_ok(cur)) return BB_ERR_CONFLICT;
+    if (!known) {
+        known_pages = VIRTUAL_PAGES;
+        known_page = bb_progress_to_page(percent, VIRTUAL_PAGES);
+    }
+    *page = known_page;
+    if (total_ok(cur)) { /* 3DSlibris rescales by (page - 1) / (pages - 1): use the same rule */
+        *pages = cur->pages;
+        *page = known_pages < 2 ? 1 : 1 + (uint32_t)((double)(known_page - 1) * (cur->pages - 1) / (known_pages - 1) + 0.5);
+    } else {
+        *pages = cur->max_bookmark ? 0 : known_pages;
+    }
     return BB_OK;
 }
 

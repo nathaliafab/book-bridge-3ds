@@ -131,7 +131,7 @@ void ui_toast_draw(void);
 /* (x, y) = top-left, size = width in pixels (height is about 0.65 x size). */
 void ui_logo(float x, float y, float size, bool animate);
 
-void ui_kindle(float x, float y, float h);
+void ui_reader(float x, float y, float h);
 void ui_3ds(float x, float y, float w);
 void ui_book(float cx, float cy, float scale, float deg, u32 fill);
 void ui_cover(float x, float y, float w, float h, const char *name);

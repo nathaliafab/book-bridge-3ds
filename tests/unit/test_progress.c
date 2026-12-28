@@ -2,6 +2,7 @@
 #include "minitest.h"
 
 #include "fakes.h"
+#include "filename.h"
 #include "progress.h"
 
 static const char KR_LUA[] =
@@ -35,18 +36,18 @@ static void test_kr(void)
     CHECK(m.percent == 1.0);
 
     char out[512];
-    size_t n = bb_kr_build(out, sizeof out, 0.25);
+    size_t n = bb_kr_build(out, sizeof out, ((bb_kr_pos){0.25, 0}));
     CHECK(n > 0);
     CHECK_INT(bb_kr_parse(out, n, &m), BB_OK);
     CHECK(m.percent > 0.2499 && m.percent < 0.2501);
     CHECK(strstr(out, "\"reading\"") != NULL);
-    n = bb_kr_build(out, sizeof out, 1.0);
+    n = bb_kr_build(out, sizeof out, ((bb_kr_pos){1.0, 0}));
     CHECK(strstr(out, "\"complete\"") != NULL);
-    CHECK_INT(bb_kr_build(out, 10, 0.5), 0); /* does not fit */
+    CHECK_INT(bb_kr_build(out, 10, ((bb_kr_pos){0.5, 0})), 0); /* does not fit */
 
     char p[300];
     CHECK_INT(bb_kr_meta_path("/documents/Books/Title.EPUB", p, sizeof p), BB_OK);
-    CHECK_STR(p, "/documents/Books/Title.sdr/metadata.epub.lua");
+    CHECK_STR(p, "/documents/Books/Title.sdr/metadata.EPUB.lua");
     CHECK(bb_kr_meta_path("/documents/Books/NoExt", p, sizeof p) != BB_OK);
 }
 
@@ -222,51 +223,234 @@ static const char XML[] =
 static void test_xml(void)
 {
     const char *f = "A empregada.epub", *d = "sdmc:/3ds/3dslibris/book/books";
-    uint32_t page = 99;
-    CHECK_INT(bb_dsl_xml_get_page(XML, sizeof XML - 1, f, d, &page), BB_OK);
-    CHECK_INT(page, 84);
-    CHECK_INT(bb_dsl_xml_get_page(XML, sizeof XML - 1, f, "sdmc:/other", &page), BB_ERR_NOT_FOUND);
-    CHECK_INT(bb_dsl_xml_get_page(XML, sizeof XML - 1, "QuickStart.txt", "sdmc:/3ds/3dslibris/book", &page), BB_OK);
-    CHECK_INT(page, 0); /* entry without a page */
-    CHECK_INT(bb_dsl_xml_get_page(XML, sizeof XML - 1, "Tom & Jerry.epub", "sdmc:/3ds/3dslibris/book", &page), BB_OK);
-    CHECK_INT(page, 7);
+    bb_dsl_pos pos;
+    CHECK_INT(bb_dsl_xml_get_pos(XML, sizeof XML - 1, f, d, &pos), BB_OK);
+    CHECK_INT(pos.page, 84);
+    CHECK_INT(pos.pages, 0);
+    CHECK_INT(pos.max_bookmark, 24);
+    CHECK_INT(bb_dsl_xml_get_pos(XML, sizeof XML - 1, f, "sdmc:/other", &pos), BB_ERR_NOT_FOUND);
+    CHECK_INT(bb_dsl_xml_get_pos(XML, sizeof XML - 1, "QuickStart.txt", "sdmc:/3ds/3dslibris/book", &pos), BB_OK);
+    CHECK_INT(pos.page, 0); /* entry without a page */
+    CHECK_INT(bb_dsl_xml_get_pos(XML, sizeof XML - 1, "Tom & Jerry.epub", "sdmc:/3ds/3dslibris/book", &pos), BB_OK);
+    CHECK_INT(pos.page, 7);
 
     char *out = NULL;
     size_t n = 0;
-    CHECK_INT(bb_dsl_xml_set_page(XML, sizeof XML - 1, f, d, 100, &out, &n), BB_OK);
+    CHECK_INT(bb_dsl_xml_set_pos(XML, sizeof XML - 1, f, d, 100, 0, &out, &n), BB_OK);
     CHECK(strstr(out, "page=\"100\" lastOpened") != NULL);
     CHECK(strstr(out, "<bookmark page=\"24\"") != NULL); /* bookmarks untouched */
     CHECK_INT(n, strlen(out));
-    CHECK_INT(bb_dsl_xml_get_page(out, n, f, d, &page), BB_OK);
-    CHECK_INT(page, 100);
+    CHECK_INT(bb_dsl_xml_get_pos(out, n, f, d, &pos), BB_OK);
+    CHECK_INT(pos.page, 100);
     free(out);
 
-    CHECK_INT(bb_dsl_xml_set_page(XML, sizeof XML - 1, "QuickStart.txt", "sdmc:/3ds/3dslibris/book", 3, &out, &n), BB_OK);
+    CHECK_INT(bb_dsl_xml_set_pos(XML, sizeof XML - 1, "QuickStart.txt", "sdmc:/3ds/3dslibris/book", 3, 0, &out, &n), BB_OK);
     CHECK(strstr(out, "publisherHorizontalMargins=\"-1\" page=\"3\">") != NULL);
     free(out);
 
-    CHECK_INT(bb_dsl_xml_set_page(XML, sizeof XML - 1, "Tom & Jerry.epub", "sdmc:/3ds/3dslibris/book", 8, &out, &n), BB_OK);
+    CHECK_INT(bb_dsl_xml_set_pos(XML, sizeof XML - 1, "Tom & Jerry.epub", "sdmc:/3ds/3dslibris/book", 8, 0, &out, &n), BB_OK);
     CHECK(strstr(out, "page=\"8\"/>") != NULL); /* self-closing tag keeps its slash */
     free(out);
 
     /* a book 3DSlibris has not listed yet gets a new entry, with names escaped */
-    CHECK_INT(bb_dsl_xml_set_page(XML, sizeof XML - 1, "New \"book\" & co.epub", d, 42, &out, &n), BB_OK);
+    CHECK_INT(bb_dsl_xml_set_pos(XML, sizeof XML - 1, "New \"book\" & co.epub", d, 42, 0, &out, &n), BB_OK);
     CHECK(strstr(out, "file=\"New &quot;book&quot; &amp; co.epub\"") != NULL);
-    CHECK_INT(bb_dsl_xml_get_page(out, n, "New \"book\" & co.epub", d, &page), BB_OK);
-    CHECK_INT(page, 42);
-    CHECK_INT(bb_dsl_xml_get_page(out, n, f, d, &page), BB_OK); /* the rest is still there */
-    CHECK_INT(page, 84);
+    CHECK_INT(bb_dsl_xml_get_pos(out, n, "New \"book\" & co.epub", d, &pos), BB_OK);
+    CHECK_INT(pos.page, 42);
+    CHECK_INT(bb_dsl_xml_get_pos(out, n, f, d, &pos), BB_OK); /* the rest is still there */
+    CHECK_INT(pos.page, 84);
     free(out);
 
-    CHECK_INT(bb_dsl_xml_set_page("<dslibris></dslibris>", 21, f, d, 5, &out, &n), BB_ERR_PARSE);
-    CHECK_INT(bb_dsl_xml_set_page(XML, sizeof XML - 1, f, d, 0, &out, &n), BB_ERR_INVALID_ARG);
+    CHECK_INT(bb_dsl_xml_set_pos("<dslibris></dslibris>", 21, f, d, 5, 0, &out, &n), BB_ERR_PARSE);
+    CHECK_INT(bb_dsl_xml_set_pos(XML, sizeof XML - 1, f, d, 0, 0, &out, &n), BB_ERR_INVALID_ARG);
+}
+
+static const char DIR3[] = "sdmc:/3ds/3dslibris/book";
+
+/* 3DSlibris reopening a text book whose layout now has now_pages pages. */
+static uint32_t dsl_reopen(const bb_dsl_pos *p, uint32_t now_pages)
+{
+    if (p->pages == 0 || p->page > p->pages || p->max_bookmark > p->pages) return p->page > now_pages ? now_pages : p->page;
+    if (p->pages == 1) return 1;
+    return 1 + (uint32_t)((double)(p->page - 1) * (now_pages - 1) / (p->pages - 1) + 0.5);
+}
+
+static const char XML_TOTALS[] =
+    "<dslibris format=\"2\">\n"
+    "\t<books reopen=\"0\">\n"
+    "\t\t<book file=\"Read.mobi\" folder=\"sdmc:/3ds/3dslibris/book\" page=\"51\" pages=\"201\">\n"
+    "\t\t\t<bookmark page=\"150\" word=\"0\" />\n"
+    "\t\t</book>\n"
+    "\t\t<book file=\"Old.fb2\" folder=\"sdmc:/3ds/3dslibris/book\" page=\"51\">\n"
+    "\t\t\t<bookmark page=\"60\" />\n"
+    "\t\t</book>\n"
+    "\t\t<book file=\"Stale.rtf\" folder=\"sdmc:/3ds/3dslibris/book\" page=\"51\" pages=\"20\"/>\n"
+    "\t\t<book file=\"Comic.cbz\" folder=\"sdmc:/3ds/3dslibris/book\" page=\"12\"/>\n"
+    "\t</books>\n"
+    "</dslibris>\n";
+
+static void test_xml_totals(void)
+{
+    bb_dsl_pos p;
+    double pct = -1;
+    CHECK_INT(bb_dsl_xml_get_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "Read.mobi", DIR3, &p), BB_OK);
+    CHECK_INT(p.page, 51);
+    CHECK_INT(p.pages, 201);
+    CHECK_INT(p.max_bookmark, 150);
+    CHECK(bb_dsl_pos_percent(&p, &pct) && pct > 0.24 && pct < 0.26);
+    CHECK_INT(bb_dsl_xml_get_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "Old.fb2", DIR3, &p), BB_OK);
+    CHECK_INT(p.max_bookmark, 60); /* its own bookmarks only */
+    CHECK(!bb_dsl_pos_percent(&p, &pct));
+    CHECK_INT(bb_dsl_xml_get_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "Stale.rtf", DIR3, &p), BB_OK);
+    CHECK(!bb_dsl_pos_percent(&p, &pct)); /* page beyond the total */
+    CHECK_INT(bb_dsl_xml_get_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "New.txt", DIR3, &p), BB_ERR_NOT_FOUND);
+    CHECK_INT(p.page, 0);
+
+    /* page and total change together, the bookmark stays */
+    char *out = NULL;
+    size_t n = 0;
+    CHECK_INT(bb_dsl_xml_set_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "Read.mobi", DIR3, 101, 201, &out, &n), BB_OK);
+    CHECK(strstr(out, "page=\"101\" pages=\"201\">") != NULL);
+    CHECK(strstr(out, "<bookmark page=\"150\"") != NULL);
+    free(out);
+    CHECK_INT(bb_dsl_xml_set_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "Read.mobi", DIR3, 9, 0, &out, &n), BB_OK);
+    CHECK(strstr(out, "page=\"9\" pages=\"0\">") != NULL); /* unknown total: the old one must not be trusted */
+    free(out);
+    CHECK_INT(bb_dsl_xml_set_pos(XML_TOTALS, sizeof XML_TOTALS - 1, "Comic.cbz", DIR3, 30, 0, &out, &n), BB_OK);
+    CHECK(strstr(out, "page=\"30\"/>") != NULL);
+    free(out);
+}
+
+static void test_place(void)
+{
+    uint32_t page = 0, pages = 0;
+    bb_dsl_pos fresh = {0, 0, 0}, read = {51, 201, 150}, marked = {51, 0, 60};
+
+    CHECK_INT(bb_dsl_place(&fresh, 0.5, 40, 80, &page, &pages), BB_OK);
+    CHECK_INT(page, 40);
+    CHECK_INT(pages, 80);
+    CHECK_INT(bb_dsl_place(&read, 0.5, 0, 0, &page, &pages), BB_OK);
+    CHECK_INT(pages, 201);
+    CHECK(page >= 100 && page <= 102);
+    CHECK_INT(bb_dsl_place(&marked, 0.5, 0, 0, &page, &pages), BB_ERR_CONFLICT); /* a total would move the bookmarks */
+    CHECK_INT(bb_dsl_place(&marked, 0.5, 40, 80, &page, &pages), BB_OK);
+    CHECK_INT(page, 40);
+    CHECK_INT(pages, 0);
+
+    /* wherever we put it, 3DSlibris opens the right place with any layout */
+    static const uint32_t layouts[] = {1, 2, 37, 735, 5000};
+    for (int i = 0; i <= 100; i++) {
+        for (size_t k = 0; k < sizeof layouts / sizeof *layouts; k++) {
+            const bb_dsl_pos *cur[2] = {&fresh, &read};
+            for (int c = 0; c < 2; c++) {
+                bb_dsl_pos w = *cur[c];
+                CHECK_INT(bb_dsl_place(cur[c], i / 100.0, 0, 0, &w.page, &w.pages), BB_OK);
+                double got = dsl_reopen(&w, layouts[k]), want = 1 + i / 100.0 * (layouts[k] - 1);
+                double slack = 1.6 + (c ? layouts[k] / 200.0 : 0);
+                CHECK(got >= 1 && got <= layouts[k] && got - want < slack && want - got < slack);
+            }
+        }
+    }
+}
+
+static const char KR_PDF[] =
+    "return {\n"
+    "    [\"doc_pages\"] = 200,\n"
+    "    [\"highlight\"] = {},\n"
+    "    [\"last_page\"] = 50,\n"
+    "    [\"percent_finished\"] = 0.25,\n"
+    "}\n";
+
+static void test_kr_pages(void)
+{
+    bb_kr_meta m;
+    char *out = NULL, buf[512];
+    size_t n = 0;
+    CHECK_INT(bb_kr_parse(KR_PDF, sizeof KR_PDF - 1, &m), BB_OK);
+    CHECK_INT(m.page, 50);
+    CHECK_INT(m.pages, 200);
+    CHECK_INT(bb_kr_total(&m), 200);
+    CHECK_INT(bb_kr_patch(KR_PDF, sizeof KR_PDF - 1, (bb_kr_pos){-1, 120}, &out, &n), BB_OK);
+    CHECK(strstr(out, "[\"last_page\"] = 120,") != NULL);
+    CHECK(strstr(out, "[\"highlight\"]") != NULL);
+    CHECK(strstr(out, "last_percent") == NULL);
+    CHECK_INT(bb_kr_parse(out, n, &m), BB_OK);
+    CHECK_INT(m.page, 120);
+    CHECK(m.percent > 0.58 && m.percent < 0.61);
+    free(out);
+
+    const char *no_total = "return {\n    [\"last_page\"] = 50,\n    [\"percent_finished\"] = 0.25,\n}\n";
+    CHECK_INT(bb_kr_parse(no_total, strlen(no_total), &m), BB_OK);
+    CHECK_INT(bb_kr_total(&m), 200);
+    const char *unknown = "return {\n    [\"last_page\"] = 50,\n}\n";
+    CHECK_INT(bb_kr_parse(unknown, strlen(unknown), &m), BB_OK);
+    CHECK(m.percent < 0);
+    CHECK_INT(bb_kr_total(&m), 0);
+    CHECK_INT(bb_kr_patch(unknown, strlen(unknown), (bb_kr_pos){-1, 7}, &out, &n), BB_OK);
+    CHECK(strstr(out, "= 7,") != NULL && strstr(out, "percent_finished") == NULL);
+    free(out);
+
+    n = bb_kr_build(buf, sizeof buf, (bb_kr_pos){-1, 33});
+    CHECK_INT(bb_kr_parse(buf, n, &m), BB_OK);
+    CHECK_INT(m.page, 33);
+    CHECK(strstr(buf, "percent") == NULL);
+}
+
+/* Each format, KOReader -> 3DSlibris -> KOReader, for a book new to both sides. */
+static void test_every_format(void)
+{
+    static const struct { const char *name, *meta; bool pages; } f[] = {
+        {"B.epub", "/b/B.sdr/metadata.epub.lua", false},   {"B.fb2", "/b/B.sdr/metadata.fb2.lua", false},
+        {"B.fb2.zip", "/b/B.fb2.sdr/metadata.zip.lua", false}, {"B.mobi", "/b/B.sdr/metadata.mobi.lua", false},
+        {"B.prc", "/b/B.sdr/metadata.prc.lua", false},     {"B.azw", "/b/B.sdr/metadata.azw.lua", false},
+        {"B.docx", "/b/B.sdr/metadata.docx.lua", false},   {"B.docm", "/b/B.sdr/metadata.docm.lua", false},
+        {"B.odt", "/b/B.sdr/metadata.odt.lua", false},     {"B.rtf", "/b/B.sdr/metadata.rtf.lua", false},
+        {"B.txt", "/b/B.sdr/metadata.txt.lua", false},     {"B.md", "/b/B.sdr/metadata.md.lua", false},
+        {"B.PDF", "/b/B.sdr/metadata.PDF.lua", true},      {"B.xps", "/b/B.sdr/metadata.xps.lua", true},
+        {"B.cbz", "/b/B.sdr/metadata.cbz.lua", true},      {"B.djvu", "/b/B.sdr/metadata.djvu.lua", true},
+        {"B.djv", "/b/B.sdr/metadata.djv.lua", true},
+    };
+    for (size_t i = 0; i < sizeof f / sizeof *f; i++) {
+        char path[64], meta[128], lua[512], *xml = NULL;
+        size_t n, xn = 0;
+        bb_kr_meta m;
+        bb_dsl_pos p;
+        CHECK_INT(bb_book_kind_of(f[i].name), f[i].pages ? BB_BOOK_PAGES : BB_BOOK_TEXT);
+        snprintf(path, sizeof path, "/b/%s", f[i].name);
+        CHECK_INT(bb_kr_meta_path(path, meta, sizeof meta), BB_OK);
+        CHECK_STR(meta, f[i].meta);
+
+        bb_kr_pos start = {f[i].pages ? -1 : 0.42, f[i].pages ? 42 : 0}, back = {-1, 0};
+        n = bb_kr_build(lua, sizeof lua, start);
+        CHECK_INT(bb_kr_parse(lua, n, &m), BB_OK);
+        uint32_t page = m.page, pages = 0;
+        CHECK_INT(bb_dsl_xml_get_pos(XML_TOTALS, sizeof XML_TOTALS - 1, f[i].name, DIR3, &p), BB_ERR_NOT_FOUND);
+        if (!f[i].pages) CHECK_INT(bb_dsl_place(&p, m.percent, 0, 0, &page, &pages), BB_OK);
+        CHECK_INT(bb_dsl_xml_set_pos(XML_TOTALS, sizeof XML_TOTALS - 1, f[i].name, DIR3, page, pages, &xml, &xn), BB_OK);
+        CHECK_INT(bb_dsl_xml_get_pos(xml, xn, f[i].name, DIR3, &p), BB_OK);
+        if (f[i].pages) {
+            CHECK_INT(p.page, 42);
+            CHECK_INT(p.pages, 0);
+            back.page = p.page;
+        } else {
+            p.page = dsl_reopen(&p, 300); /* 3DSlibris opens the book and saves its own layout */
+            p.pages = 300;
+            CHECK(p.page >= 125 && p.page <= 127);
+            CHECK(bb_dsl_pos_percent(&p, &back.percent));
+        }
+        free(xml);
+        n = bb_kr_build(lua, sizeof lua, back);
+        CHECK_INT(bb_kr_parse(lua, n, &m), BB_OK);
+        if (f[i].pages) CHECK_INT(m.page, 42);
+        else CHECK(m.percent > 0.41 && m.percent < 0.43);
+    }
 }
 
 static void test_patch(void)
 {
     char *out = NULL;
     size_t n = 0;
-    CHECK_INT(bb_kr_patch(KR_LUA, sizeof KR_LUA - 1, 0.5, &out, &n), BB_OK);
+    CHECK_INT(bb_kr_patch(KR_LUA, sizeof KR_LUA - 1, ((bb_kr_pos){0.5, 0}), &out, &n), BB_OK);
     CHECK(strstr(out, "last_xpointer") == NULL);                 /* would win over the percentage */
     CHECK(strstr(out, "[\"percent_finished\"] = 0.500000,") != NULL);
     CHECK(strstr(out, "[\"last_percent\"] = 0.500000,") != NULL); /* added */
@@ -278,17 +462,17 @@ static void test_patch(void)
     CHECK(m.percent == 0.5);
     char *again = NULL;
     size_t n2 = 0;
-    CHECK_INT(bb_kr_patch(out, n, 0.75, &again, &n2), BB_OK); /* patching twice replaces, not duplicates */
+    CHECK_INT(bb_kr_patch(out, n, ((bb_kr_pos){0.75, 0}), &again, &n2), BB_OK); /* patching twice replaces, not duplicates */
     CHECK(strstr(again, "0.750000") != NULL && strstr(again, "0.500000") == NULL);
     free(again);
     free(out);
 
     /* no percent_finished yet: added after the opening brace */
     const char *bare = "return {\n    [\"summary\"] = {},\n}\n";
-    CHECK_INT(bb_kr_patch(bare, strlen(bare), 0.25, &out, &n), BB_OK);
+    CHECK_INT(bb_kr_patch(bare, strlen(bare), ((bb_kr_pos){0.25, 0}), &out, &n), BB_OK);
     CHECK_INT(bb_kr_parse(out, n, &m), BB_OK);
     free(out);
-    CHECK_INT(bb_kr_patch("nothing here", 12, 0.25, &out, &n), BB_ERR_PARSE);
+    CHECK_INT(bb_kr_patch("nothing here", 12, ((bb_kr_pos){0.25, 0}), &out, &n), BB_ERR_PARSE);
 }
 
 static char g_put[2048];
@@ -325,13 +509,13 @@ static void test_kr_write(void)
     const char *mp = "/documents/T.sdr/metadata.epub.lua";
 
     g_have_file = false; /* no metadata yet: a minimal one is created, never overwriting */
-    CHECK_INT(bb_kr_write(&api, mp, 0.4), BB_OK);
+    CHECK_INT(bb_kr_write(&api, mp, ((bb_kr_pos){0.4, 0})), BB_OK);
     CHECK(strstr(g_put, "percent_finished") != NULL);
     CHECK_STR(g_put_hdr, "If-None-Match: *");
 
     g_have_file = true; /* existing metadata: patched and replaced, highlights kept */
     g_file = KR_LUA;
-    CHECK_INT(bb_kr_write(&api, mp, 0.9), BB_OK);
+    CHECK_INT(bb_kr_write(&api, mp, ((bb_kr_pos){0.9, 0})), BB_OK);
     CHECK(strstr(g_put, "0.900000") != NULL);
     CHECK(strstr(g_put, "A empregada") != NULL);
     CHECK(strstr(g_put, "last_xpointer") == NULL);
@@ -372,6 +556,10 @@ int main(void)
     RUN(test_starts);
     RUN(test_manifest);
     RUN(test_xml);
+    RUN(test_xml_totals);
+    RUN(test_place);
+    RUN(test_kr_pages);
+    RUN(test_every_format);
     RUN(test_files);
     RUN(test_patch);
     RUN(test_kr_write);

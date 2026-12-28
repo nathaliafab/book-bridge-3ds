@@ -82,6 +82,50 @@ static void test_truncate(void)
     CHECK_INT(strlen(out), 32);
 }
 
+static void test_formats(void)
+{
+    static const char *const text[] = {"epub", "fb2", "fb2.zip", "mobi", "prc", "azw", "docx", "docm", "odt", "rtf", "txt", "md"};
+    static const char *const pages[] = {"pdf", "xps", "cbz", "djvu", "djv"};
+    static const char *const no[] = {"fbz", "markdown", "azw3", "kfx", "cbr", "cb7", "zip", "epub.zip", "html", "lua", "jpg", "epub2", "xpdf"};
+    char name[40], out[BB_FILENAME_MAX_DEFAULT + 1];
+    for (size_t i = 0; i < sizeof text / sizeof *text + sizeof pages / sizeof *pages; i++) {
+        bool t = i < sizeof text / sizeof *text;
+        const char *ext = t ? text[i] : pages[i - sizeof text / sizeof *text];
+        bb_book_kind kind = t ? BB_BOOK_TEXT : BB_BOOK_PAGES;
+        snprintf(name, sizeof name, "My.Book v2.%s", ext);
+        CHECK_INT(bb_book_kind_of(name), kind);
+        CHECK(bb_filename_ext_allowed(name));
+        CHECK_INT(bb_filename_stem_len(name), 10);
+        CHECK_INT(bb_filename_sanitize(name, 96, out, sizeof out), BB_OK);
+        CHECK_STR(out, name);
+        for (char *p = name; *p; p++)
+            if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
+        CHECK_INT(bb_book_kind_of(name), kind);
+        CHECK_INT(bb_filename_stem_len(name), 10);
+        snprintf(name, sizeof name, ".%s", ext); /* only an extension */
+        CHECK_INT(bb_book_kind_of(name), BB_BOOK_NONE);
+        CHECK(!bb_filename_ext_allowed(ext));
+    }
+    for (size_t i = 0; i < sizeof no / sizeof *no; i++) {
+        snprintf(name, sizeof name, "Book.%s", no[i]);
+        CHECK(!bb_filename_ext_allowed(name));
+    }
+    CHECK(!bb_filename_ext_allowed("Book"));
+    CHECK(!bb_filename_ext_allowed(""));
+    CHECK(!bb_filename_ext_allowed(NULL));
+}
+
+static void test_fb2_zip(void)
+{
+    char in[200], out[BB_FILENAME_MAX_DEFAULT + 1];
+    memset(in, 'a', 150);
+    strcpy(in + 150, ".fb2.zip");
+    CHECK_INT(bb_filename_sanitize(in, 96, out, sizeof out), BB_OK);
+    CHECK_INT(strlen(out), 96);
+    CHECK_STR(out + 96 - 8, ".fb2.zip");
+    CHECK(bb_filename_ext_allowed(out));
+}
+
 typedef struct taken { const char *names[4]; size_t n; bool all; } taken;
 
 static bool is_taken(const char *name, void *ctx)
@@ -100,6 +144,11 @@ static void test_unique(void)
     strcpy(name, "a.epub");
     CHECK_INT(bb_filename_make_unique(name, sizeof name, 96, is_taken, &t), BB_OK);
     CHECK_STR(name, "a (2).epub");
+
+    taken z = {{"a.fb2.zip"}, 1, false};
+    strcpy(name, "a.fb2.zip");
+    CHECK_INT(bb_filename_make_unique(name, sizeof name, 96, is_taken, &z), BB_OK);
+    CHECK_STR(name, "a (1).fb2.zip");
 
     taken none = {{0}, 0, false};
     strcpy(name, "b.epub");
@@ -174,12 +223,12 @@ static void test_merge(void)
     bb_entry_list_push(&k, "Series", "/documents/Series", BB_ENTRY_DIR, 0);
     bb_entry_list_push(&k, "Book A.epub", "/documents/Book A.epub", BB_ENTRY_FILE, 10);
     bb_entry_list_push(&k, "Odd:Name.epub", "/documents/Odd:Name.epub", BB_ENTRY_FILE, 20);
-    bb_entry_list_push(&k, "Only Kindle.epub", "/documents/Only Kindle.epub", BB_ENTRY_FILE, 30);
+    bb_entry_list_push(&k, "Only Reader.epub", "/documents/Only Reader.epub", BB_ENTRY_FILE, 30);
     bb_entry_list_push(&l, "book a.EPUB", "sdmc:/b/book a.EPUB", BB_ENTRY_FILE, 10);   /* case differs */
     bb_entry_list_push(&l, "Odd_Name.epub", "sdmc:/b/Odd_Name.epub", BB_ENTRY_FILE, 20); /* sanitised ':' */
     bb_entry_list_push(&l, "Only 3DS.epub", "sdmc:/b/Only 3DS.epub", BB_ENTRY_FILE, 40);
 
-    /* a 3DS name over 96 bytes is stored on the Kindle cut to 96 bytes: still the same book */
+    /* a 3DS name over 96 bytes is stored on the device cut to 96 bytes: still the same book */
     char longname[160], cut[128];
     memset(longname, 'x', 120);
     strcpy(longname + 120, ".epub");
@@ -218,6 +267,8 @@ static void test_noise_and_sdr(void)
     CHECK_STR(out, "/a/Title.sdr");
     CHECK_INT(bb_library_sdr_path("/a/My.Book.v2.epub", out, sizeof out), BB_OK);
     CHECK_STR(out, "/a/My.Book.v2.sdr");
+    CHECK_INT(bb_library_sdr_path("/a/Title.fb2.zip", out, sizeof out), BB_OK);
+    CHECK_STR(out, "/a/Title.fb2.sdr"); /* KOReader only drops the last extension */
     CHECK_INT(bb_library_sdr_path("/a.b/NoExt", out, sizeof out), BB_ERR_INVALID_ARG);
     CHECK_INT(bb_library_sdr_path("/a/Title.epub", out, 6), BB_ERR_TOO_BIG);
 }
@@ -247,6 +298,8 @@ int main(void)
 {
     RUN(test_sanitize);
     RUN(test_truncate);
+    RUN(test_formats);
+    RUN(test_fb2_zip);
     RUN(test_unique);
     RUN(test_listing_and_library);
     RUN(test_merge);

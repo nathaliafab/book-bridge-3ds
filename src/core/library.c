@@ -111,7 +111,7 @@ size_t bb_library_merge(const bb_entry_list *remote, const bb_entry_list *local,
         free(lkeys);
         return 0;
     }
-    /* Both sides are compared in their sanitised form: a long 3DS name that was uploaded to the Kindle
+    /* Both sides are compared in their sanitised form: a long 3DS name that was uploaded to the device
      * is stored there cut to 96 bytes, so the raw names would never match. */
     for (size_t j = 0; j < local->count; j++)
         if (bb_filename_sanitize(local->items[j].name, BB_FILENAME_MAX_DEFAULT, lkeys[j], sizeof lkeys[j]) != BB_OK)

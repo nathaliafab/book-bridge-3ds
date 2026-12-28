@@ -18,7 +18,7 @@ SOURCES  := src src/core src/platform/3ds src/ui third_party/cjson third_party/q
 INCLUDES := src/core src/platform/3ds src/ui third_party/cjson third_party/quirc third_party/stb
 
 APP_TITLE       := Book Bridge
-APP_DESCRIPTION := Move books between a Kindle and the 3DS
+APP_DESCRIPTION := Move books between KOReader and the 3DS
 APP_AUTHOR      := nathaliafab
 # Version of the .cia (shown in FBI / the HOME menu). Raise it for every release: the console only treats
 # an install as an update when the version is higher than the installed one.

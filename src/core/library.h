@@ -8,12 +8,12 @@
 #include "entry.h"
 
 /*
- * One line of the merged library: a Kindle item (book or folder) and/or the 3DS copy of it.
- * A Kindle book and a 3DS book are "the same" when the name the downloader would give the Kindle
+ * One line of the merged library: a KOReader item (book or folder) and/or the 3DS copy of it.
+ * A KOReader book and a 3DS book are "the same" when the name the downloader would give the KOReader
  * book (sanitised) equals the 3DS file name, ignoring case.
  */
 typedef struct bb_row {
-    const bb_entry *remote; /* Kindle book or folder, or NULL    */
+    const bb_entry *remote; /* KOReader book or folder, or NULL    */
     const bb_entry *local;  /* the 3DS book, or NULL             */
     bool dir;               /* remote is a folder (never matched) */
 } bb_row;

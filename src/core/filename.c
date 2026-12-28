@@ -47,9 +47,22 @@ static bool is_reserved_stem(const char *s, size_t len)
     return false;
 }
 
+static bool ends_with_ci(const char *s, size_t len, const char *ext)
+{
+    size_t el = strlen(ext);
+    if (len <= el) return false;
+    for (size_t i = 0; i < el; i++) {
+        char c = s[len - el + i];
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        if (c != ext[i]) return false;
+    }
+    return true;
+}
+
 /* Position of the extension dot (".epub"), or the string length if none. */
 static size_t ext_start(const char *s, size_t len)
 {
+    if (ends_with_ci(s, len, ".fb2.zip")) return len - strlen(".fb2.zip");
     for (size_t i = len; i > 1; i--) {
         if (s[i - 1] == '.') {
             size_t ext_len = len - (i - 1);
@@ -135,25 +148,23 @@ bb_status bb_filename_sanitize(const char *in, size_t max_bytes, char *out, size
     return BB_OK;
 }
 
-bool bb_filename_ext_allowed(const char *name)
+bb_book_kind bb_book_kind_of(const char *name)
 {
-    static const char *const allowed[] = {".epub", ".pdf", ".mobi"};
-    if (!name) return false;
+    static const char *const text[] = {".epub", ".fb2", ".fb2.zip", ".mobi", ".prc", ".azw", ".docx",
+                                       ".docm", ".odt", ".rtf",     ".txt",  ".md"};
+    static const char *const pages[] = {".pdf", ".xps", ".cbz", ".djvu", ".djv"};
+    if (!name) return BB_BOOK_NONE;
     size_t len = strlen(name);
-    for (size_t i = 0; i < sizeof allowed / sizeof allowed[0]; i++) {
-        size_t el = strlen(allowed[i]);
-        if (len <= el) continue;
-        const char *tail = name + len - el;
-        size_t k = 0;
-        for (; k < el; k++) {
-            char c = tail[k];
-            if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
-            if (c != allowed[i][k]) break;
-        }
-        if (k == el) return true;
-    }
-    return false;
+    for (size_t i = 0; i < sizeof text / sizeof text[0]; i++)
+        if (ends_with_ci(name, len, text[i])) return BB_BOOK_TEXT;
+    for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++)
+        if (ends_with_ci(name, len, pages[i])) return BB_BOOK_PAGES;
+    return BB_BOOK_NONE;
 }
+
+bool bb_filename_ext_allowed(const char *name) { return bb_book_kind_of(name) != BB_BOOK_NONE; }
+
+size_t bb_filename_stem_len(const char *name) { return ext_start(name, strlen(name)); }
 
 bb_status bb_filename_make_unique(char *name, size_t name_size, size_t max_bytes,
                                   bb_exists_fn exists, void *ctx)

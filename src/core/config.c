@@ -12,7 +12,7 @@ void bb_config_defaults(bb_config *c)
 {
     memset(c, 0, sizeof *c);
     strcpy(c->books_dir, BB_DEFAULT_BOOKS_DIR);
-    strcpy(c->kindle_dir, BB_DEFAULT_KINDLE_DIR);
+    strcpy(c->reader_dir, BB_DEFAULT_READER_DIR);
 }
 
 bool bb_local_dir_is_valid(const char *dir)
@@ -45,8 +45,29 @@ bb_status bb_config_validate(const bb_config *c, bool allow_loopback)
     if (!bb_token_is_valid(c->token)) return BB_ERR_INVALID_ARG;
     if (!bb_pin_is_valid(c->pin)) return BB_ERR_INVALID_ARG;
     if (!bb_local_dir_is_valid(c->books_dir)) return BB_ERR_INVALID_ARG;
-    if (!bb_path_is_valid(c->kindle_dir)) return BB_ERR_INVALID_ARG;
+    if (!bb_path_is_valid(c->reader_dir)) return BB_ERR_INVALID_ARG;
     return BB_OK;
+}
+
+void bb_config_label(const char *base_url, char out[BB_NAME_LEN])
+{
+    const char *h = strstr(base_url, "://");
+    h = h ? h + 3 : base_url;
+    size_t n = strcspn(h, ":/");
+    snprintf(out, BB_NAME_LEN, "KOReader at %.*s", (int)(n > 19 ? 19 : n), h);
+}
+
+/* Older versions used another key for the remote folder: accept any other "*_dir". */
+static const char *remote_dir_key(const cJSON *root)
+{
+    const cJSON *it;
+    if (cJSON_GetObjectItemCaseSensitive(root, "reader_dir")) return "reader_dir";
+    cJSON_ArrayForEach(it, root)
+    {
+        size_t n = strlen(it->string);
+        if (n > 4 && strcmp(it->string + n - 4, "_dir") == 0 && strcmp(it->string, "books_dir") != 0) return it->string;
+    }
+    return NULL;
 }
 
 static bool saved_is_valid(const char *url, const char *token, const char *pin, bool allow_loopback)
@@ -124,9 +145,9 @@ bb_status bb_config_parse(const char *json, size_t len, bool allow_loopback, bb_
     /* optional folders keep their defaults when absent, but must be valid when present */
     if (ok && cJSON_GetObjectItemCaseSensitive(root, "books_dir"))
         ok = copy_field(root, "books_dir", c.books_dir, sizeof c.books_dir);
-    if (ok && cJSON_GetObjectItemCaseSensitive(root, "kindle_dir"))
-        ok = copy_field(root, "kindle_dir", c.kindle_dir, sizeof c.kindle_dir);
-    if (ok && cJSON_GetObjectItemCaseSensitive(root, "name")) ok = copy_field(root, "name", c.name, sizeof c.name);
+    const char *dir_key = ok ? remote_dir_key(root) : NULL;
+    if (dir_key) ok = copy_field(root, dir_key, c.reader_dir, sizeof c.reader_dir);
+    if (ok) bb_config_label(c.base_url, c.name); /* not read back: older versions saved another wording */
     bb_status r = BB_OK;
     const cJSON *rec = cJSON_GetObjectItemCaseSensitive(root, "recent");
     if (ok && rec) {
@@ -136,16 +157,15 @@ bb_status bb_config_parse(const char *json, size_t len, bool allow_loopback, bb_
         {
             if (!ok) break;
             bb_saved *sv = &c.recent[c.n_recent];
-            strcpy(sv->name, "Kindle");
             ok = cJSON_IsObject(it) && copy_field(it, "base_url", sv->base_url, sizeof sv->base_url) &&
                  copy_field(it, "token", sv->token, sizeof sv->token);
-            if (ok && cJSON_GetObjectItemCaseSensitive(it, "name")) ok = copy_field(it, "name", sv->name, sizeof sv->name);
             if (ok && cJSON_GetObjectItemCaseSensitive(it, "pin")) ok = copy_field(it, "pin", sv->pin, sizeof sv->pin);
             if (!ok) break;
             if (!saved_is_valid(sv->base_url, sv->token, sv->pin, allow_loopback)) { /* drop it: one bad entry must not lock the user out */
                 bb_secure_zero(sv, sizeof *sv);
                 continue;
             }
+            bb_config_label(sv->base_url, sv->name);
             c.n_recent++;
         }
     }
@@ -163,17 +183,15 @@ bb_status bb_config_serialize(const bb_config *c, char *out, size_t out_size)
     cJSON *root = cJSON_CreateObject();
     if (!root) return BB_ERR_NOMEM;
     cJSON_AddNumberToObject(root, "version", BB_CONFIG_VERSION);
-    if (c->name[0]) cJSON_AddStringToObject(root, "name", c->name);
     cJSON_AddStringToObject(root, "base_url", c->base_url);
     cJSON_AddStringToObject(root, "token", c->token);
     if (c->pin[0]) cJSON_AddStringToObject(root, "pin", c->pin);
     cJSON_AddStringToObject(root, "books_dir", c->books_dir);
-    cJSON_AddStringToObject(root, "kindle_dir", c->kindle_dir);
+    cJSON_AddStringToObject(root, "reader_dir", c->reader_dir);
     cJSON *rec = c->n_recent > 0 ? cJSON_AddArrayToObject(root, "recent") : NULL;
     for (int i = 0; rec && i < c->n_recent; i++) {
         cJSON *o = cJSON_CreateObject();
         if (!o) break;
-        cJSON_AddStringToObject(o, "name", c->recent[i].name);
         cJSON_AddStringToObject(o, "base_url", c->recent[i].base_url);
         cJSON_AddStringToObject(o, "token", c->recent[i].token);
         if (c->recent[i].pin[0]) cJSON_AddStringToObject(o, "pin", c->recent[i].pin);

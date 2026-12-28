@@ -102,7 +102,7 @@ static void draw(const uint16_t *frame, bool have_frame, const stats *st)
     bool broken = st->frames == 0 && osGetTime() - st->t0 > 3000;
     if (!broken)
         ui_text_wrap(24, 160, 272, 0.38f, ui_color_muted(),
-                     "On the Kindle, open ZenFM and show its QR code. Hold the 3DS 20-30 cm away. The code only carries the address.");
+                     "On the other device, open ZenFM and show its QR code. Hold the 3DS 20-30 cm away. The code only carries the address.");
     if (broken) {
         char diag[80];
         snprintf(diag, sizeof diag, "No image from the camera (error 0x%08X).", (unsigned)st->rc);

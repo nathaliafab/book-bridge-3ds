@@ -22,7 +22,7 @@ typedef struct io_state {
 
 static CURL *g_easy;
 static bb_http_transport g_transport;
-static char g_pin[BB_PIN_LEN]; /* public key the https Kindle must present ("" = none: https is refused) */
+static char g_pin[BB_PIN_LEN]; /* public key the https device must present ("" = none: https is refused) */
 
 void bb_platform_http_set_pin(const char *pin)
 {
@@ -249,7 +249,7 @@ static int probe_xfer_cb(void *ud, curl_off_t dt, curl_off_t dn, curl_off_t ut, 
     (void)dt; (void)dn; (void)ut; (void)un;
     probe_state *p = ud;
     grab_cert(p);
-    return p->got ? 1 : 0; /* the Kindle is slow to answer after the handshake: no reason to wait for it */
+    return p->got ? 1 : 0; /* the device is slow to answer after the handshake: no reason to wait for it */
 }
 
 bb_status bb_platform_probe_pin(const char *base_url, char pin_out[BB_PIN_LEN], char fp_out[BB_FP_LEN],
@@ -265,7 +265,7 @@ bb_status bb_platform_probe_pin(const char *base_url, char pin_out[BB_PIN_LEN], 
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(h, CURLOPT_NOBODY, 1L); /* a bare HEAD: no token, no cookie, nothing private is sent */
     curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 10L);
-    curl_easy_setopt(h, CURLOPT_TIMEOUT, 40L); /* a Kindle can take 10+ s for the handshake */
+    curl_easy_setopt(h, CURLOPT_TIMEOUT, 40L); /* an e-reader can take 10+ s for the handshake */
     curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(h, CURLOPT_USERAGENT, "BookBridge-3DS");
     curl_easy_setopt(h, CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);

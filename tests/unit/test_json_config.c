@@ -201,14 +201,14 @@ static void test_config(void)
     CHECK_STR(back.base_url, c.base_url);
     CHECK_STR(back.token, c.token);
     CHECK_STR(back.books_dir, c.books_dir);
-    CHECK_STR(back.kindle_dir, c.kindle_dir);
+    CHECK_STR(back.reader_dir, c.reader_dir);
     CHECK_INT(bb_config_serialize(&c, json, 20), BB_ERR_TOO_BIG);
 
     /* optional folders default when absent */
     const char *minimal = "{\"version\":1,\"base_url\":\"http://192.168.0.42:54321\",\"token\":\"zfm_pat_EXAMPLEEXAMPLE0123\"}";
     CHECK_INT(bb_config_parse(minimal, strlen(minimal), false, &back), BB_OK);
     CHECK_STR(back.books_dir, BB_DEFAULT_BOOKS_DIR);
-    CHECK_STR(back.kindle_dir, BB_DEFAULT_KINDLE_DIR);
+    CHECK_STR(back.reader_dir, BB_DEFAULT_READER_DIR);
 
     bb_config bad = good();
     strcpy(bad.base_url, "http://8.8.8.8:54321");
@@ -224,7 +224,7 @@ static void test_config(void)
     strcpy(bad.books_dir, "romfs:/x");
     CHECK_INT(bb_config_validate(&bad, false), BB_ERR_INVALID_ARG);
     bad = good();
-    strcpy(bad.kindle_dir, "documents");
+    strcpy(bad.reader_dir, "documents");
     CHECK_INT(bb_config_validate(&bad, false), BB_ERR_INVALID_ARG);
     strcpy(bad.books_dir, "xxxxx/etc/passwd"); /* byte 5 is '/', so a lax check would pass it */
     CHECK_INT(bb_config_validate(&bad, false), BB_ERR_INVALID_ARG);
@@ -252,6 +252,40 @@ static void test_config(void)
     char huge[BB_CONFIG_MAX_BYTES + 10];
     memset(huge, ' ', sizeof huge);
     CHECK_INT(bb_config_parse(huge, sizeof huge, false, &back), BB_ERR_INVALID_ARG);
+}
+
+static void test_older_config(void)
+{
+    /* the remote folder used to have another key, and the names another wording */
+    const char *old = "{\"version\":1,\"name\":\"Reader at 192.168.0.42\",\"base_url\":\"https://192.168.0.42:54321\","
+                      "\"token\":\"zfm_pat_EXAMPLEEXAMPLE0123\",\"books_dir\":\"sdmc:/b\",\"old_dir\":\"/documents/x\","
+                      "\"recent\":[{\"name\":\"Reader\",\"base_url\":\"http://192.168.0.57:54321\","
+                      "\"token\":\"zfm_pat_EXAMPLEEXAMPLE0124\"}]}";
+    bb_config c, back;
+    CHECK_INT(bb_config_parse(old, strlen(old), false, &c), BB_OK);
+    CHECK_STR(c.reader_dir, "/documents/x");
+    CHECK_STR(c.books_dir, "sdmc:/b");
+    CHECK_STR(c.name, "KOReader at 192.168.0.42");
+    CHECK_STR(c.recent[0].name, "KOReader at 192.168.0.57");
+
+    char json[1024];
+    CHECK_INT(bb_config_serialize(&c, json, sizeof json), BB_OK);
+    CHECK(strstr(json, "\"reader_dir\"") != NULL);
+    CHECK(strstr(json, "old_dir") == NULL);
+    CHECK_INT(bb_config_parse(json, strlen(json), false, &back), BB_OK);
+    CHECK_STR(back.reader_dir, "/documents/x");
+
+    const char *both = "{\"version\":1,\"base_url\":\"http://192.168.0.42:54321\",\"token\":\"zfm_pat_EXAMPLEEXAMPLE0123\","
+                       "\"old_dir\":\"/old\",\"reader_dir\":\"/new\"}";
+    CHECK_INT(bb_config_parse(both, strlen(both), false, &c), BB_OK);
+    CHECK_STR(c.reader_dir, "/new");
+    const char *bad = "{\"version\":1,\"base_url\":\"http://192.168.0.42:54321\",\"token\":\"zfm_pat_EXAMPLEEXAMPLE0123\","
+                      "\"old_dir\":\"/a/../b\"}";
+    CHECK(bb_config_parse(bad, strlen(bad), false, &c) != BB_OK);
+
+    char label[BB_NAME_LEN];
+    bb_config_label("https://192.168.100.200:54321", label);
+    CHECK_STR(label, "KOReader at 192.168.100.200");
 }
 
 static void test_recent(void)
@@ -305,7 +339,7 @@ static void test_recent(void)
     strcpy(bad.recent[0].base_url, "http://8.8.8.8:54321");
     CHECK_INT(bb_config_serialize(&bad, json, sizeof json), BB_OK);
     CHECK_INT(bb_config_parse(json, strlen(json), false, &back), BB_OK); /* the bad entry is dropped ... */
-    CHECK_INT(back.n_recent, 0);                                         /* ... and the active Kindle still loads */
+    CHECK_INT(back.n_recent, 0);                                         /* ... and the active device still loads */
     CHECK_STR(back.base_url, c.base_url);
 }
 
@@ -333,7 +367,7 @@ static void test_pin(void)
     strcpy(bad.pin, "not-a-pin");
     CHECK_INT(bb_config_validate(&bad, false), BB_ERR_INVALID_ARG);
 
-    /* the pin travels with its Kindle through stash / switch */
+    /* the pin travels with its device through stash / switch */
     bb_config_stash_active(&c);
     CHECK_STR(c.pin, "");
     CHECK_STR(c.recent[0].pin, PIN_A);
@@ -356,6 +390,7 @@ int main(void)
     RUN(test_listing_limits);
     RUN(test_builders);
     RUN(test_config);
+    RUN(test_older_config);
     RUN(test_recent);
     RUN(test_pin);
     return TEST_RESULT();

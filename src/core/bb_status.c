@@ -31,8 +31,8 @@ const char *bb_status_help(bb_status s)
 {
     switch (s) {
     case BB_ERR_NETWORK:
-        return "Can't reach the Kindle. Check that ZenFM is running, the address is right, both devices "
-               "are on the same Wi-Fi and the Kindle is awake. (https: its certificate may have changed.)";
+        return "Can't reach KOReader. Check that ZenFM is running, the address is right, both devices "
+               "are on the same Wi-Fi and the device is awake. (https: its certificate may have changed.)";
     case BB_ERR_UNAUTHORIZED:
         return "Token invalid or expired. Create a new one in ZenFM > Settings.";
     case BB_ERR_REDIRECT:

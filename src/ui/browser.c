@@ -46,10 +46,9 @@
 #define B3_X 260
 #define B3_W 52
 
-enum { TAB_KINDLE, TAB_3DS };
-enum { F_ALL, F_EPUB, F_PDF, F_NOTK, F_COUNT };
+enum { TAB_READER, TAB_3DS };
+enum { F_ALL, F_TEXT, F_PAGES, F_ONLY, F_COUNT };
 typedef enum dlg_kind { DLG_NONE, DLG_DELETE, DLG_MOVE, DLG_COPY, DLG_NOPROG, DLG_SYNC } dlg_kind;
-enum { PM_NOW, PM_LATER };
 typedef enum jstate { J_QUEUED, J_ACTIVE, J_DONE, J_FAILED, J_CANCELLED } jstate;
 
 /* Copied so list reloads cannot leave dangling pointers. */
@@ -63,7 +62,7 @@ typedef struct book {
 
 typedef struct job {
     book b;
-    bool to_kindle;
+    bool to_reader;
     bool move;
     char dest[BB_PATH_MAX_LEN + 1];
     jstate st;
@@ -72,10 +71,8 @@ typedef struct job {
     char note[96];
     bool asked;
     bool progress;
-    int pmode;
-    double pct;
-    uint32_t pages;
-    uint32_t page;
+    bb_kr_pos pos;
+    char title[256];                /* book title according to KOReader, may be empty */
     char got[320];
 } job;
 
@@ -90,7 +87,7 @@ static struct {
     size_t nrows;
     size_t *vis;
     size_t nvis, cursor, top;
-    size_t n_k, n_l, n_epub, n_pdf, n_notk;
+    size_t n_k, n_l, n_text, n_pages, n_only;
     int tab, filter;
     char sel[BB_NAME_MAX_LEN + 1];
     bool sel_dir;
@@ -101,8 +98,8 @@ static struct {
     bool copy_down, copy_up;
     char noprog_why[160];
     double sync_k, sync_l;          /* < 0 = unknown */
-    uint32_t sync_pages;            /* 0 = unknown */
-    char sync_epc[BB_DIR_MAX + 64];
+    bb_kr_pos sync_kpos, sync_lpos;
+    char sync_title[256];
     char sync_why[100];
     job q[MAX_JOBS];
     int nq, active;
@@ -182,8 +179,7 @@ static const char *base_name(const char *path)
 
 static const char *ext_of(const char *name)
 {
-    const char *d = strrchr(name, '.');
-    return (d && d != name && strlen(d + 1) <= 5) ? d + 1 : "";
+    return bb_book_kind_of(name) == BB_BOOK_NONE ? "" : name + bb_filename_stem_len(name) + 1;
 }
 
 static bool ext_is(const char *name, const char *ext)
@@ -243,7 +239,7 @@ static bool can_copy(const bb_row *r)
 
 static bool can_sync(const bb_row *r)
 {
-    return r && !r->dir && r->remote && r->local && ext_is(r->local->name, "epub");
+    return r && !r->dir && r->remote && r->local;
 }
 
 static void clamp_view(void)
@@ -288,10 +284,10 @@ static void save_selection(void)
 static bool passes_filter(const bb_row *r)
 {
     switch (g.filter) {
-    case F_EPUB: return ext_is(r->local->name, "epub");
-    case F_PDF:  return ext_is(r->local->name, "pdf");
-    case F_NOTK: return r->remote == NULL;
-    default:     return true;
+    case F_TEXT:  return bb_book_kind_of(r->local->name) == BB_BOOK_TEXT;
+    case F_PAGES: return bb_book_kind_of(r->local->name) == BB_BOOK_PAGES;
+    case F_ONLY:  return r->remote == NULL;
+    default:      return true;
     }
 }
 
@@ -300,7 +296,7 @@ static void rebuild_vis(void)
     g.nvis = 0;
     for (size_t i = 0; i < g.nrows; i++) {
         const bb_row *r = &g.rows[i];
-        bool show = (g.tab == TAB_KINDLE) ? (r->remote != NULL) : (r->local != NULL && passes_filter(r));
+        bool show = (g.tab == TAB_READER) ? (r->remote != NULL) : (r->local != NULL && passes_filter(r));
         if (show) g.vis[g.nvis++] = i;
     }
     g.cursor = 0;
@@ -336,7 +332,7 @@ static void rebuild(void)
     g.rows = malloc(cap * sizeof *g.rows);
     g.vis = malloc(cap * sizeof *g.vis);
     g.nrows = g.nvis = 0;
-    g.n_k = g.n_l = g.n_epub = g.n_pdf = g.n_notk = 0;
+    g.n_k = g.n_l = g.n_text = g.n_pages = g.n_only = 0;
     if (!g.rows || !g.vis) {
         free(g.rows);
         free(g.vis);
@@ -353,9 +349,9 @@ static void rebuild(void)
         if (r->remote) g.n_k++;
         if (!r->local) continue;
         g.n_l++;
-        if (ext_is(r->local->name, "epub")) g.n_epub++;
-        if (ext_is(r->local->name, "pdf")) g.n_pdf++;
-        if (!r->remote) g.n_notk++;
+        if (bb_book_kind_of(r->local->name) == BB_BOOK_PAGES) g.n_pages++;
+        else g.n_text++;
+        if (!r->remote) g.n_only++;
     }
     rebuild_vis();
 }
@@ -398,19 +394,20 @@ static void top_chrome(const char *left, u32 bg)
     ui_icon_wifi(rx + 7, 17, true, ui_color_sky_deep());
 }
 
-static u32 tab_bg(void) { return g.tab == TAB_KINDLE ? ui_color_butter_bg() : ui_color_sky_bg(); }
+static u32 tab_bg(void) { return g.tab == TAB_READER ? ui_color_butter_bg() : ui_color_sky_bg(); }
 
 static void upper_ext(const char *name, char *ext, size_t n)
 {
     snprintf(ext, n, "%s", ext_of(name));
     for (char *p = ext; *p; p++)
         if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
+    ext[strcspn(ext, ".")] = '\0'; /* FB2.ZIP */
     if (!ext[0]) snprintf(ext, n, "?");
 }
 
 static u32 ext_color(const char *name)
 {
-    return ext_is(name, "epub") ? ui_color_sky() : (ext_is(name, "pdf") ? ui_color_blush() : ui_color_lav());
+    return ext_is(name, "epub") ? ui_color_sky() : bb_book_kind_of(name) == BB_BOOK_PAGES ? ui_color_blush() : ui_color_lav();
 }
 
 static void draw_badge(float x, float cy, const char *name)
@@ -467,10 +464,10 @@ static void draw_row(const bb_row *r, float y, bool sel, bool queued)
     draw_badge(x + 8, cy, row_name(r));
     char title[320], sz[24];
     title_of(row_name(r), title, sizeof title);
-    fmt_size(g.tab == TAB_KINDLE ? r->remote->size : r->local->size, sz, sizeof sz);
+    fmt_size(g.tab == TAB_READER ? r->remote->size : r->local->size, sz, sizeof sz);
 
-    bool other = (g.tab == TAB_KINDLE) ? (r->local != NULL) : (r->remote != NULL);
-    const char *tag = g.tab == TAB_KINDLE ? "On 3DS" : "On Kindle";
+    bool other = (g.tab == TAB_READER) ? (r->local != NULL) : (r->remote != NULL);
+    const char *tag = g.tab == TAB_READER ? "On 3DS" : "On KOReader";
     float pw = other ? ui_pill_w(0.42f, tag, 12) : 0;
     float right = other ? rx - 10 - pw - 8 : rx - 30 - 8;
     ui_text_fit(x + 50, y + 1.0f, 0.5f, ui_color_ink(), title, right - (x + 50));
@@ -485,12 +482,12 @@ static void draw_row(const bb_row *r, float y, bool sel, bool queued)
     } else {
         ui_circle(rx - 20, cy, 10, ui_color_blush());
         ui_circle(rx - 20, cy, 8, ui_color_blush_bg());
-        ui_icon_arrow(rx - 20, cy, 4, g.tab == TAB_KINDLE, ui_color_ink());
+        ui_icon_arrow(rx - 20, cy, 4, g.tab == TAB_READER, ui_color_ink());
     }
 }
 
-/* Kindle and SD paths never clash, so a source path identifies a job. */
-static const char *job_src(const job *j) { return j->to_kindle ? j->b.lpath : j->b.kpath; }
+/* Remote and SD paths never clash, so a source path identifies a job. */
+static const char *job_src(const job *j) { return j->to_reader ? j->b.lpath : j->b.kpath; }
 static const char *row_src(const bb_row *r) { return r->remote ? r->remote->path : r->local->path; }
 
 static bool is_queued(const bb_row *r)
@@ -509,15 +506,15 @@ static int pending_jobs(void)
     return n;
 }
 
-static const char *const chip_name[F_COUNT] = {"All", "EPUB", "PDF", "Not on Kindle"};
+static const char *const chip_name[F_COUNT] = {"All", "Text", "PDF/Comics", "Only here"};
 
 static size_t chip_count(int f)
 {
     switch (f) {
-    case F_EPUB: return g.n_epub;
-    case F_PDF:  return g.n_pdf;
-    case F_NOTK: return g.n_notk;
-    default:     return g.n_l;
+    case F_TEXT:  return g.n_text;
+    case F_PAGES: return g.n_pages;
+    case F_ONLY:  return g.n_only;
+    default:      return g.n_l;
     }
 }
 
@@ -529,15 +526,15 @@ static void draw_bottom_list(void)
     icon_label_button(8, 6, 60, 28, 0, "Back");
     char lab[40];
     ui_round_rect(74, 6, 164, 28, 14, ui_color_card());
-    bool kt = g.tab == TAB_KINDLE;
+    bool kt = g.tab == TAB_READER;
     ui_frame(kt ? 74 : 156, 6, 82, 28, 14, kt ? ui_color_butter() : ui_color_sky(), ui_color_ink());
-    snprintf(lab, sizeof lab, "Kindle %u", (unsigned)g.n_k);
+    snprintf(lab, sizeof lab, "KOReader %u", (unsigned)g.n_k);
     ui_head_center(74, 82, 20, ui_head_fit(0.6f, 70, lab), ui_color_ink(), lab);
     snprintf(lab, sizeof lab, "3DS %u", (unsigned)g.n_l);
     ui_head_center(156, 82, 20, ui_head_fit(0.6f, 70, lab), ui_color_ink(), lab);
     icon_label_button(244, 6, 68, 28, 1, "Reload");
 
-    if (g.tab == TAB_KINDLE) {
+    if (g.tab == TAB_READER) {
         bool root = at_root();
         ui_card(8, 38, 28, 22, root ? ui_color_disabled() : ui_color_card());
         ui_icon_arrow(22, 49, 5, false, root ? ui_color_muted() : ui_color_ink());
@@ -572,7 +569,7 @@ static void draw_bottom_list(void)
     }
     if (g.nvis == 0) {
         const char *l1, *l2;
-        if (g.tab == TAB_KINDLE) {
+        if (g.tab == TAB_READER) {
             l1 = "No books or folders here.";
             l2 = at_root() ? "Tap Reload to try again." : "Tap the arrow to go up.";
         } else if (g.filter != F_ALL) {
@@ -580,7 +577,7 @@ static void draw_bottom_list(void)
             l2 = "Tap All to see every book.";
         } else {
             l1 = "No books on the 3DS yet.";
-            l2 = "Download one from the Kindle tab.";
+            l2 = "Download one from the KOReader tab.";
         }
         ui_icon_folder(145, 76, 30, ui_color_butter_bg());
         ui_head_center(0, UI_BOT_W, 122, 0.55f, ui_color_ink(), l1);
@@ -601,7 +598,7 @@ static void draw_bottom_list(void)
     bool can_go = can_copy(r) || run_queue;
     char main_lab[40];
     if (run_queue) snprintf(main_lab, sizeof main_lab, "Start queue (%d)", pend);
-    else snprintf(main_lab, sizeof main_lab, "%s", g.tab == TAB_KINDLE ? "Download to 3DS" : "Send to Kindle");
+    else snprintf(main_lab, sizeof main_lab, "%s", g.tab == TAB_READER ? "Download to 3DS" : "Send to KOReader");
     bool sync = can_sync(r);
     ui_button_key(B1_X, BTN_Y, B1_W, BTN_H, main_lab, can_go ? "A" : NULL, 0.72f, can_go ? UI_BTN_PRIMARY : UI_BTN_OFF);
     bool mv = can_copy(r) || sync;
@@ -616,7 +613,7 @@ static void footer_hint(const char *t) { ui_text_center_v(0, UI_TOP_W, 226, ui_t
 
 static void draw_top_list(void)
 {
-    top_chrome(g.tab == TAB_KINDLE ? "Kindle library" : "3DS library", tab_bg());
+    top_chrome(g.tab == TAB_READER ? "KOReader library" : "3DS library", tab_bg());
 
     const bb_row *r = cur();
     if (!r || r->dir) ui_meta_track(NULL, NULL, 0, false, false);
@@ -628,7 +625,7 @@ static void draw_top_list(void)
         fit(nm, sizeof nm, r->remote->name, 56);
         ui_icon_folder(40, 70, 64, ui_color_butter());
         ui_text_wrap(124, 66, 264, 0.7f, ui_color_ink(), nm);
-        ui_text_wrap(124, 120, 264, 0.45f, ui_color_muted(), "A folder on the Kindle. Tap it or press A to open.");
+        ui_text_wrap(124, 120, 264, 0.45f, ui_color_muted(), "A folder on KOReader. Tap it or press A to open.");
     } else {
         const ui_meta *mt = NULL;
         if (ext_is(row_name(r), "epub")) {
@@ -660,7 +657,7 @@ static void draw_top_list(void)
         bool both = on_k && on_l;
         if (both) { head = "On both devices"; sub = "Nothing to copy. You can still delete it."; }
         else if (on_k) { head = "Not on your 3DS yet"; sub = "Tap Download on the bottom screen"; }
-        else { head = "Not on your Kindle yet"; sub = "Tap Send to Kindle on the bottom screen"; }
+        else { head = "Not on KOReader yet"; sub = "Tap Send to KOReader on the bottom screen"; }
         ui_card(COLX, 130, COLW, 42, both ? ui_color_mint() : ui_color_card());
         if (both) {
             ui_circle(COLX + 20, 151, 10, ui_color_mint_deep());
@@ -679,12 +676,12 @@ static void draw_top_list(void)
                 ui_text(COLX + 12, 181, 0.42f, ui_color_muted(), "Will be saved to");
             } else {
                 shown_dir(g.kdir, dir, sizeof dir);
-                ui_text(COLX + 12, 181, 0.42f, ui_color_muted(), "Will be sent to Kindle folder");
+                ui_text(COLX + 12, 181, 0.42f, ui_color_muted(), "Will be sent to KOReader folder");
             }
             ui_text_fit(COLX + 12, 195, 0.48f, ui_color_ink(), dir, COLW - 24);
         }
     }
-    footer_hint(g.tab == TAB_KINDLE ? "A: download   X: move   Y: delete   L/R: tabs   B: up"
+    footer_hint(g.tab == TAB_READER ? "A: download   X: move   Y: delete   L/R: tabs   B: up"
                                     : "A: send   X: move or progress   Y: delete   L/R: tabs");
     ui_toast_draw();
 }
@@ -705,16 +702,14 @@ static void check_card(float y, bool on, const char *head, const char *sub)
     ui_text_fit(58, y + 26, 0.38f, ui_color_muted(), sub, 240);
 }
 
-static float dialog_card_y(bool kindle_card)
+static float dialog_card_y(bool reader_card)
 {
-    return (kindle_card && g.dbook.on_l) ? 98.0f : 46.0f;
+    return (reader_card && g.dbook.on_l) ? 98.0f : 46.0f;
 }
-
-static bool epub_name(const char *name);
 
 static bool three_buttons(void)
 {
-    return g.dlg == DLG_COPY || (g.dlg == DLG_MOVE && epub_name(g.dbook.name));
+    return g.dlg == DLG_COPY || g.dlg == DLG_MOVE;
 }
 
 #define SYNC_K_Y 50
@@ -738,17 +733,24 @@ static void draw_three_buttons(void)
     ui_button(202, DB_Y, 110, DB_H, "With progress", 0.55f, UI_BTN_PRIMARY);
 }
 
-static void sync_card(float y, u32 bg, bool kindle, double pct, const char *label)
+/* "42%", or "p. 12" for a book with fixed pages */
+static void place_text(char *out, size_t n, double pct, bb_kr_pos pos)
+{
+    if (pct < 0) snprintf(out, n, "?");
+    else if (pos.page) snprintf(out, n, "p. %u", (unsigned)pos.page);
+    else snprintf(out, n, "%d%%", (int)(pct * 100 + 0.5));
+}
+
+static void sync_card(float y, u32 bg, bool reader, double pct, bb_kr_pos pos, const char *label)
 {
     bool ok = pct >= 0;
     if (ok) ui_panel(8, y, 302, 38, 12, bg);
     else ui_round_rect(8, y, 304, 40, 12, ui_color_disabled());
-    if (kindle) ui_kindle(20, y + 5, 28);
+    if (reader) ui_reader(20, y + 5, 28);
     else ui_3ds(18, y + 5, 28);
     ui_head(62, y + 20, 0.5f, ok ? ui_color_ink() : ui_color_muted(), label);
     char p[16];
-    if (ok) snprintf(p, sizeof p, "%d%%", (int)(pct * 100 + 0.5));
-    else snprintf(p, sizeof p, "?");
+    place_text(p, sizeof p, pct, pos);
     ui_head_right(296, y + 20, 0.8f, ok ? ui_color_ink() : ui_color_muted(), p);
 }
 
@@ -765,11 +767,11 @@ static void draw_progress_bottom(void)
         ui_card(8, 52, 304, 88, ui_color_card());
         const char *how = g.copy_down && g.copy_up
             ? "Your place is carried both ways: from KOReader to 3DSlibris when you download, and back when you send."
-            : g.copy_up ? "Your place is read from 3DSlibris and written for KOReader on the Kindle."
-                        : "Your place is read from KOReader on the Kindle and set in 3DSlibris.";
+            : g.copy_up ? "Your place is read from 3DSlibris and written for KOReader on the other device."
+                        : "Your place is read from KOReader on the other device and set in 3DSlibris.";
         ui_text_wrap(20, 60, 280, 0.42f, ui_color_ink(), how);
         ui_text_wrap(20, 108, 280, 0.36f, ui_color_muted(),
-                     "EPUB only. It is matched by percentage, so it can be off by a few pages.");
+                     "PDF, comics and DjVu keep the exact page. Text books go by percentage: a few pages off is normal.");
         draw_three_buttons();
     } else if (g.dlg == DLG_NOPROG) {
         if (g.copy_n > 1) snprintf(sub, sizeof sub, "%d books cannot carry their progress", g.copy_n);
@@ -779,7 +781,7 @@ static void draw_progress_bottom(void)
         ui_icon_alert(30, 76, 10, ui_color_butter_deep(), ui_color_butter_bg());
         ui_text_wrap(50, 60, 250, 0.42f, ui_color_ink(), g.noprog_why);
         ui_text_wrap(20, 108, 280, 0.36f, ui_color_muted(),
-                     g.dbook.on_k ? "The book itself is fine. Its reading position stays on the Kindle."
+                     g.dbook.on_k ? "The book itself is fine. Its reading position stays on KOReader."
                                   : "The book itself is fine. Its reading position stays in 3DSlibris.");
         hint(150, "A: only the book   B: cancel");
         ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.65f, UI_BTN_QUIET);
@@ -787,12 +789,12 @@ static void draw_progress_bottom(void)
     } else {
         dlg_head("Which progress to keep?", t);
         char a[48], b[48];
-        snprintf(a, sizeof a, "%s", g.sync_k >= 0 ? "Use the Kindle's" : "Kindle: none");
+        snprintf(a, sizeof a, "%s", g.sync_k >= 0 ? "Use KOReader's" : "KOReader: none");
         snprintf(b, sizeof b, "%s", g.sync_l >= 0 ? "Use the 3DS's" : "3DS: none");
-        sync_card(SYNC_K_Y, ui_color_butter(), true, g.sync_k, a);
-        sync_card(SYNC_L_Y, ui_color_sky(), false, g.sync_l, b);
+        sync_card(SYNC_K_Y, ui_color_butter(), true, g.sync_k, g.sync_kpos, a);
+        sync_card(SYNC_L_Y, ui_color_sky(), false, g.sync_l, g.sync_lpos, b);
         ui_text_wrap(12, 142, 296, 0.36f, ui_color_muted(),
-                     "The other device is changed to match; highlights and notes are not touched. X: Kindle's, Y: 3DS's.");
+                     "The other device is changed to match; highlights and notes are not touched. X: KOReader's, Y: 3DS's.");
         if (g.sync_why[0]) ui_text_wrap(12, 168, 296, 0.36f, ui_color_danger(), g.sync_why);
         ui_button_key(8, DB_Y, 304, DB_H, "Cancel", "B", 0.65f, UI_BTN_QUIET);
     }
@@ -817,8 +819,8 @@ static void draw_dialog_bottom(void)
         }
         if (g.dbook.on_k) {
             shown_dir(g.kdir, dir, sizeof dir);
-            snprintf(sub, sizeof sub, "Kindle - %s", dir);
-            check_card(dialog_card_y(true), g.chk_k, "Delete from Kindle", sub);
+            snprintf(sub, sizeof sub, "KOReader - %s", dir);
+            check_card(dialog_card_y(true), g.chk_k, "Delete from KOReader", sub);
         }
         if (g.dbook.on_l && g.dbook.on_k) {
             hint(150, "Tap a card (or X / Y) to keep that copy. Pick at least one.");
@@ -833,32 +835,27 @@ static void draw_dialog_bottom(void)
         ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.65f, UI_BTN_QUIET);
         ui_button_key(126, DB_Y, 186, DB_H, lab, n > 0 ? "A" : NULL, 0.65f, n > 0 ? UI_BTN_DANGER : UI_BTN_OFF);
     } else {
-        dlg_head(g.dbook.on_k ? "Move to the 3DS?" : "Move to the Kindle?", t);
+        dlg_head(g.dbook.on_k ? "Move to the 3DS?" : "Move to KOReader?", t);
         ui_card(8, 52, 304, 82, ui_color_card());
         ui_text_wrap(20, 60, 280, 0.42f, ui_color_ink(), "The book is copied and checked first. Only then is the original deleted.");
-        if (g.dbook.on_k) ui_text_wrap(20, 90, 280, 0.36f, ui_color_muted(), "Its reading progress on the Kindle is deleted too.");
+        if (g.dbook.on_k) ui_text_wrap(20, 90, 280, 0.36f, ui_color_muted(), "Its reading progress on KOReader is deleted too.");
         shown_dir(g.dbook.on_k ? g.cfg->books_dir : g.kdir, dir, sizeof dir);
         snprintf(sub, sizeof sub, "To: %s", dir);
         ui_text_fit(20, 110, 0.42f, ui_color_ink(), sub, 280);
-        if (three_buttons()) {
-            draw_three_buttons();
-        } else {
-            hint(150, "A: move   B: cancel");
-            ui_button(8, DB_Y, 112, DB_H, "Cancel", 0.65f, UI_BTN_QUIET);
-            ui_button_key(126, DB_Y, 186, DB_H, "Move", "A", 0.65f, UI_BTN_PRIMARY);
-        }
+        draw_three_buttons();
     }
 }
 
 static void presence_card(float x, bool on, const char *yes, const char *no)
 {
     ui_card(x, 100, 120, 28, on ? ui_color_mint() : ui_color_card());
+    float sc = ui_text_fit_scale(0.42f, 88, on ? yes : no);
     if (on) {
         ui_icon_check(x + 15, 114, 4.5f, ui_color_mint_deep());
-        ui_text_vcenter(x + 28, 114, 0.42f, ui_color_ink(), yes);
+        ui_text_vcenter(x + 28, 114, sc, ui_color_ink(), yes);
     } else {
         ui_icon_cross(x + 15, 114, 4, ui_color_muted());
-        ui_text_vcenter(x + 28, 114, 0.42f, ui_color_muted(), no);
+        ui_text_vcenter(x + 28, 114, sc, ui_color_muted(), no);
     }
 }
 
@@ -871,7 +868,7 @@ static void draw_dialog_top(void)
     title_short(g.dbook.name, t, sizeof t, 34);
     ui_text_wrap(COLX, 48, COLW, 0.6f, ui_color_ink(), t);
     presence_card(COLX, g.dbook.on_l, "On your 3DS", "Not on 3DS");
-    presence_card(COLX + 126, g.dbook.on_k, "On your Kindle", "Not on Kindle");
+    presence_card(COLX + 126, g.dbook.on_k, "On KOReader", "Not on KOReader");
     if (g.dlg == DLG_DELETE) {
         ui_frame(COLX, 138, COLW, 60, 12, ui_color_card(), ui_color_danger());
         ui_icon_alert(COLX + 22, 168, 11, ui_color_danger(), ui_color_danger_bg());
@@ -883,20 +880,20 @@ static void draw_dialog_top(void)
         shown_dir(g.dbook.on_k ? g.cfg->books_dir : g.kdir, dir, sizeof dir);
         snprintf(line, sizeof line, "Folder: %s", dir);
         ui_card(COLX, 138, COLW, 46, ui_color_card());
-        ui_head(COLX + 12, 152, 0.5f, ui_color_ink(), g.dbook.on_k ? "Moving to your 3DS" : "Moving to your Kindle");
+        ui_head(COLX + 12, 152, 0.5f, ui_color_ink(), g.dbook.on_k ? "Moving to your 3DS" : "Moving to KOReader");
         ui_text_fit(COLX + 12, 164, 0.4f, ui_color_muted(), line, COLW - 24);
     } else if (g.dlg == DLG_SYNC) {
         ui_card(COLX, 138, COLW, 62, ui_color_card());
         ui_head(COLX + 12, 152, 0.5f, ui_color_ink(), "How far you have read");
         char l1[16], l2[16];
-        snprintf(l1, sizeof l1, "%d%%", g.sync_k >= 0 ? (int)(g.sync_k * 100 + 0.5) : 0);
-        snprintf(l2, sizeof l2, "%d%%", g.sync_l >= 0 ? (int)(g.sync_l * 100 + 0.5) : 0);
-        ui_text(COLX + 12, 163, 0.34f, ui_color_muted(), "Kindle");
+        place_text(l1, sizeof l1, g.sync_k, g.sync_kpos);
+        place_text(l2, sizeof l2, g.sync_l, g.sync_lpos);
+        ui_text(COLX + 12, 163, 0.34f, ui_color_muted(), "KOReader");
         bar_wave(COLX + 54, 164, COLW - 66 - 36, 12, g.sync_k >= 0 ? (float)g.sync_k : 0, ui_color_butter());
-        ui_text_right(COLX + COLW - 10, 163, 0.4f, ui_color_ink(), g.sync_k >= 0 ? l1 : "?");
+        ui_text_right(COLX + COLW - 10, 163, 0.4f, ui_color_ink(), l1);
         ui_text(COLX + 12, 182, 0.34f, ui_color_muted(), "3DS");
         bar_wave(COLX + 54, 183, COLW - 66 - 36, 12, g.sync_l >= 0 ? (float)g.sync_l : 0, ui_color_sky());
-        ui_text_right(COLX + COLW - 10, 182, 0.4f, ui_color_ink(), g.sync_l >= 0 ? l2 : "?");
+        ui_text_right(COLX + COLW - 10, 182, 0.4f, ui_color_ink(), l2);
     } else if (g.dlg == DLG_NOPROG) {
         ui_frame(COLX, 138, COLW, 46, 12, ui_color_butter_bg(), ui_color_butter_deep());
         ui_icon_alert(COLX + 22, 161, 10, ui_color_butter_deep(), ui_color_butter_bg());
@@ -944,11 +941,11 @@ static void draw_job_row(const job *j, float y)
     bool active = (j->st == J_ACTIVE);
     const float cy = y + QROW_H / 2.0f, tx = 50;
     float tmax = 298 - tx;
-    if (active) ui_frame(8, y, 304, QROW_H, 10, j->to_kindle ? ui_color_butter_bg() : ui_color_sky_bg(), ui_color_ink());
+    if (active) ui_frame(8, y, 304, QROW_H, 10, j->to_reader ? ui_color_butter_bg() : ui_color_sky_bg(), ui_color_ink());
     else ui_card(8, y, 304, QROW_H, ui_color_card());
     char t[320], sz[24], sub[160];
     title_of(j->b.name, t, sizeof t);
-    fmt_size(j->to_kindle ? j->b.lsize : j->b.ksize, sz, sizeof sz);
+    fmt_size(j->to_reader ? j->b.lsize : j->b.ksize, sz, sizeof sz);
     sub[0] = '\0';
     switch (j->st) {
     case J_DONE:
@@ -961,7 +958,7 @@ static void draw_job_row(const job *j, float y)
         ui_circle(292, cy, 11, ui_color_disabled());
         ui_icon_cross(292, cy, 4, ui_color_ink());
         tmax = 276 - tx - 6;
-        snprintf(sub, sizeof sub, "Waiting - will %s - %s", j->to_kindle ? "send to Kindle" : "download", sz);
+        snprintf(sub, sizeof sub, "Waiting - will %s - %s", j->to_reader ? "send to KOReader" : "download", sz);
         break;
     case J_FAILED:
     case J_CANCELLED:
@@ -972,11 +969,11 @@ static void draw_job_row(const job *j, float y)
     case J_ACTIVE: {
         char a[24], p[8];
         fmt_size(j->done, a, sizeof a);
-        snprintf(sub, sizeof sub, "%s - %s of %s", j->to_kindle ? "Sending to Kindle" : "Downloading from Kindle", a, sz);
+        snprintf(sub, sizeof sub, "%s - %s of %s", j->to_reader ? "Sending to KOReader" : "Downloading from KOReader", a, sz);
         int pct = j->total > 0 ? (int)(j->done * 100 / j->total) : 0;
         snprintf(p, sizeof p, "%d%%", pct);
-        ui_circle(28, y + 14, 10, j->to_kindle ? ui_color_butter() : ui_color_sky());
-        ui_icon_arrow(28, y + 14, 4.5f, !j->to_kindle, ui_color_ink());
+        ui_circle(28, y + 14, 10, j->to_reader ? ui_color_butter() : ui_color_sky());
+        ui_icon_arrow(28, y + 14, 4.5f, !j->to_reader, ui_color_ink());
         ui_head_right(300, y + 12, 0.5f, ui_color_ink(), p);
         tmax = 300 - ui_head_width(0.5f, p) - 8 - tx;
         float frac = j->total > 0 ? (float)((double)j->done / (double)j->total) : 0.0f;
@@ -1010,11 +1007,11 @@ static void draw_queue_bottom(void)
         bool dl = false, up = false;
         for (int i = 0; i < g.nq; i++) {
             if (qv[i].st != J_DONE) continue;
-            if (qv[i].to_kindle) up = true;
+            if (qv[i].to_reader) up = true;
             else dl = true;
         }
         if (dl) strcat(note, "Downloaded books appear in 3DSlibris next time you open it. ");
-        if (up) strcat(note, "Books sent to the Kindle may need a library refresh. ");
+        if (up) strcat(note, "Books sent to KOReader may need a library refresh. ");
         if (g.nq > 3) strcat(note, "D-pad scrolls the list.");
     }
     if (note[0]) {
@@ -1029,7 +1026,7 @@ static void draw_queue_top(void)
 {
     const job *j = (qv_active >= 0 && qv_active < g.nq) ? &qv[qv_active] : NULL;
     char pill[48];
-    u32 bg = (j && j->to_kindle) ? ui_color_butter_bg() : ui_color_sky_bg();
+    u32 bg = (j && j->to_reader) ? ui_color_butter_bg() : ui_color_sky_bg();
     if (g.running) {
         snprintf(pill, sizeof pill, "Transferring...");
         top_chrome(pill, bg);
@@ -1047,7 +1044,7 @@ static void draw_queue_top(void)
     ui_cover(22, 52, 86, 120, j->b.name);
     char t[160];
     title_short(j->b.name, t, sizeof t, 34);
-    ui_pill(QX, 48, 22, 0.42f, j->to_kindle ? "Sending to Kindle" : "Downloading from Kindle", ui_color_card(),
+    ui_pill(QX, 48, 22, 0.42f, j->to_reader ? "Sending to KOReader" : "Downloading from KOReader", ui_color_card(),
             ui_color_ink(), 0);
     ui_text_wrap(QX, 76, QW, 0.55f, ui_color_ink(), t);
     if (g.running) {
@@ -1056,10 +1053,10 @@ static void draw_queue_top(void)
         snprintf(p, sizeof p, "%d%%", (int)(ui_clamp01(frac) * 100));
         ui_head(QX, 124, 1.25f, ui_color_ink(), p);
         const float by = 156;
-        bar_wave(QX, by, QW, 14, frac, j->to_kindle ? ui_color_butter() : ui_color_sky_deep());
+        bar_wave(QX, by, QW, 14, frac, j->to_reader ? ui_color_butter() : ui_color_sky_deep());
         float bx = QX + 2 + (QW - 4) * ui_clamp01(frac);
         ui_book(bx, by - 11 - 3.0f * fabsf(sinf(ui_sec() * 6.0f)), 0.7f, 12.0f * sinf(ui_sec() * 3.0f),
-                j->to_kindle ? ui_color_butter() : ui_color_blush());
+                j->to_reader ? ui_color_butter() : ui_color_blush());
         char a[24], b[24], line[64];
         fmt_size(j->done, a, sizeof a);
         fmt_size(j->total, b, sizeof b);
@@ -1123,18 +1120,7 @@ static void draw_screen(void)
     ui_frame_end();
 }
 
-/*
- * 3DSlibris learns a book's page count only after opening it once (page cache). Until then a download
- * keeps the progress in PENDING_PATH, applied on the next screen open unless the book was read meanwhile.
- */
-#define PENDING_DIR "sdmc:/3ds/bookbridge"
-#define PENDING_PATH PENDING_DIR "/progress.pending"
-#define PENDING_MAX_LINES 32
 #define DSL_XML_MAX (1024 * 1024)
-
-static bool epub_name(const char *name) { return ext_is(name, "epub"); }
-
-#define AMBIGUOUS_MSG "3DSlibris saved this book in more than one page layout, so the page cannot be worked out reliably."
 
 static bool dsl_base(char *out, size_t n)
 {
@@ -1229,23 +1215,24 @@ static bb_status dsl_title(const char *base, const char *book_path, char *out, s
     return r;
 }
 
-/* *page = 0 when it has none. BB_ERR_NOT_FOUND if the book is not listed. */
-static bb_status dsl_read_page(const char *base, const char *book_path, uint32_t *page)
+/* BB_ERR_NOT_FOUND if the book is not listed (*pos is all zero). */
+static bb_status dsl_load(const char *base, const char *book_path, bb_dsl_pos *pos)
 {
     char xp[BB_DIR_MAX + 32], folder[BB_DIR_MAX + 8], *xml = NULL;
     const char *file;
     size_t len = 0;
+    memset(pos, 0, sizeof *pos);
     snprintf(xp, sizeof xp, "%s/3dslibris.xml", base);
     split_path(book_path, folder, sizeof folder, &file);
     bb_status r = bb_progress_read_file(bb_platform_fs(), xp, DSL_XML_MAX, &xml, &len);
-    if (r != BB_OK) return r;
-    r = bb_dsl_xml_get_page(xml, len, file, folder, page);
+    if (r != BB_OK) return r == BB_ERR_NOT_FOUND ? BB_ERR_IO : r;
+    r = bb_dsl_xml_get_pos(xml, len, file, folder, pos);
     free(xml);
     return r;
 }
 
 /* 3DSlibris must not be running: it rewrites the file when it closes. */
-static bb_status dsl_write_page(const char *base, const char *book_path, uint32_t page)
+static bb_status dsl_write(const char *base, const char *book_path, uint32_t page, uint32_t pages)
 {
     char xp[BB_DIR_MAX + 32], bak[BB_DIR_MAX + 64], folder[BB_DIR_MAX + 8], *xml = NULL, *out = NULL;
     const char *file;
@@ -1255,8 +1242,8 @@ static bb_status dsl_write_page(const char *base, const char *book_path, uint32_
     snprintf(bak, sizeof bak, "%s/3dslibris.xml.bookbridge.bak", base);
     split_path(book_path, folder, sizeof folder, &file);
     bb_status r = bb_progress_read_file(fs, xp, DSL_XML_MAX, &xml, &len);
-    if (r != BB_OK) return r;
-    r = bb_dsl_xml_set_page(xml, len, file, folder, page, &out, &out_len);
+    if (r != BB_OK) return r == BB_ERR_NOT_FOUND ? BB_ERR_IO : r;
+    r = bb_dsl_xml_set_pos(xml, len, file, folder, page, pages, &out, &out_len);
     if (r == BB_OK) {
         if (!fs->exists(fs->ctx, bak)) (void)bb_progress_write_file(fs, bak, xml, len); /* backup only once: keeps the original */
         r = bb_progress_write_file(fs, xp, out, out_len);
@@ -1266,101 +1253,63 @@ static bb_status dsl_write_page(const char *base, const char *book_path, uint32_
     return r;
 }
 
-static bb_status pending_add(double pct, const char *book_path)
+/* Pages in the EPUB page cache; 0 for other formats, or when the cache is missing or ambiguous. */
+static uint32_t dsl_cached_pages(const char *base, const char *book_path, const char *kr_title, char *epc, size_t epc_n)
 {
-    bb_fs *fs = bb_platform_fs();
-    char *old = NULL, *neu;
-    size_t old_len = 0, o = 0;
-    (void)bb_platform_mkdirs(PENDING_DIR);
-    if (bb_progress_read_file(fs, PENDING_PATH, 32768, &old, &old_len) != BB_OK) {
-        old = NULL;
-        old_len = 0;
-    }
-    if (!(pct >= 0.0)) pct = 0.0; /* also catches NaN */
-    if (pct > 1.0) pct = 1.0;
-    size_t neu_cap = old_len + strlen(book_path) + 64;
-    neu = malloc(neu_cap);
-    if (!neu) {
-        free(old);
-        return BB_ERR_NOMEM;
-    }
-    int lines = 0;
-    for (size_t pos = 0; pos < old_len;) {
-        size_t eol = pos;
-        while (eol < old_len && old[eol] != '\n') eol++;
-        const char *tab = memchr(old + pos, '\t', eol - pos);
-        bool same = tab && (size_t)(eol - (size_t)(tab + 1 - old)) == strlen(book_path) &&
-                    memcmp(tab + 1, book_path, strlen(book_path)) == 0;
-        if (tab && !same) {
-            memcpy(neu + o, old + pos, eol - pos);
-            o += eol - pos;
-            neu[o++] = '\n';
-            lines++;
-        }
-        pos = eol + 1;
-    }
-    o += (size_t)sprintf(neu + o, "%.6f\t%s\n", pct, book_path);
-    lines++;
-    size_t skip = 0;
-    for (; lines > PENDING_MAX_LINES; lines--) {
-        while (skip < o && neu[skip] != '\n') skip++;
-        skip++;
-    }
-    bb_status r = bb_progress_write_file(fs, PENDING_PATH, neu + skip, o - skip);
-    free(old);
-    free(neu);
-    return r;
+    char title[256];
+    uint32_t pages = 0;
+    if (!ext_is(base_name(book_path), "epub")) return 0;
+    if (dsl_title(base, book_path, title, sizeof title) != BB_OK) snprintf(title, sizeof title, "%s", kr_title);
+    return dsl_find_pages(base, title, &pages, epc, epc_n) == BB_OK ? pages : 0;
 }
 
-/* Returns how many were applied. Lines for deleted or already-read books are dropped; the rest wait. */
-static int pending_apply(void)
+/* Sets the place in 3DSlibris. BB_ERR_CONFLICT: 3DSlibris must open the book first. */
+static bb_status dsl_put(const char *base, const char *book_path, const char *kr_title, bb_kr_pos pos)
 {
-    bb_fs *fs = bb_platform_fs();
-    char base[BB_DIR_MAX + 8], *data = NULL;
-    size_t len = 0;
-    if (bb_progress_read_file(fs, PENDING_PATH, 32768, &data, &len) != BB_OK) return 0;
-    /* a rewritten short "0<TAB>x" line grows by up to 8 bytes */
-    size_t keep_cap = len * 4 + 64;
-    char *keep = malloc(keep_cap);
-    if (!keep || !dsl_base(base, sizeof base)) {
-        free(keep);
-        free(data);
-        return 0;
+    if (pos.page) return dsl_write(base, book_path, pos.page, 0);
+    bb_dsl_pos cur;
+    bb_status r = dsl_load(base, book_path, &cur);
+    if (r != BB_OK && r != BB_ERR_NOT_FOUND) return r;
+    char epc[BB_DIR_MAX + 64];
+    uint32_t np = dsl_cached_pages(base, book_path, kr_title, epc, sizeof epc), page = 0, pages = 0;
+    r = bb_dsl_place(&cur, pos.percent, np ? dsl_page_for(epc, np, pos.percent) : 0, np, &page, &pages);
+    return r == BB_OK ? dsl_write(base, book_path, page, pages) : r;
+}
+
+/* Reads the place from 3DSlibris. BB_ERR_NOT_FOUND: never read. BB_ERR_CONFLICT: the page count is unknown. */
+static bb_status dsl_get(const char *base, const char *book_path, const char *kr_title, bb_kr_pos *pos)
+{
+    bb_dsl_pos cur;
+    bb_status r = dsl_load(base, book_path, &cur);
+    if (r != BB_OK) return r;
+    if (cur.page == 0) return BB_ERR_NOT_FOUND;
+    pos->percent = -1;
+    pos->page = 0;
+    if (bb_book_kind_of(book_path) == BB_BOOK_PAGES) {
+        pos->page = cur.page;
+        return BB_OK;
     }
-    size_t kept = 0;
-    int applied = 0;
-    for (size_t pos = 0; pos < len;) {
-        size_t eol = pos;
-        while (eol < len && data[eol] != '\n') eol++;
-        char line[700];
-        size_t ll = eol - pos < sizeof line - 1 ? eol - pos : sizeof line - 1;
-        memcpy(line, data + pos, ll);
-        line[ll] = '\0';
-        pos = eol + 1;
-        char *tab = strchr(line, '\t');
-        if (!tab) continue;
-        *tab = '\0';
-        const char *path = tab + 1;
-        double pct = strtod(line, NULL);
-        if (!(pct >= 0.0)) pct = 0.0; /* also catches NaN */
-        if (pct > 1.0) pct = 1.0;
-        if (!fs->exists(fs->ctx, path)) continue;
-        char title[256], epc[BB_DIR_MAX + 64];
-        uint32_t pages = 0, cur = 0;
-        if (dsl_title(base, path, title, sizeof title) != BB_OK || dsl_find_pages(base, title, &pages, epc, sizeof epc) != BB_OK) {
-            kept += (size_t)sprintf(keep + kept, "%.6f\t%s\n", pct, path);
-            continue;
-        }
-        bb_status r = dsl_read_page(base, path, &cur);
-        if ((r == BB_OK && cur <= 1) || r == BB_ERR_NOT_FOUND) {
-            if (dsl_write_page(base, path, dsl_page_for(epc, pages, pct)) == BB_OK) applied++;
-        }
-    }
-    if (kept) (void)bb_progress_write_file(fs, PENDING_PATH, keep, kept);
-    else fs->remove(fs->ctx, PENDING_PATH);
-    free(keep);
-    free(data);
-    return applied;
+    char epc[BB_DIR_MAX + 64];
+    uint32_t np = dsl_cached_pages(base, book_path, kr_title, epc, sizeof epc);
+    bool has_total = bb_dsl_pos_percent(&cur, &pos->percent);
+    if (np >= cur.page && (!has_total || np == cur.pages)) pos->percent = dsl_pct_for(epc, np, cur.page);
+    else if (!has_total) return BB_ERR_CONFLICT;
+    return BB_OK;
+}
+
+static const char *dsl_why(bb_status r)
+{
+    if (r == BB_ERR_NOT_FOUND) return "3DSlibris has no reading position for this book yet.";
+    if (r == BB_ERR_CONFLICT) return "3DSlibris has not saved this book's page count. Open it there once.";
+    return "Could not read the 3DSlibris settings.";
+}
+
+/* False when KOReader has no position of the kind this book needs. */
+static bool kr_place(const char *name, const bb_kr_meta *m, bb_kr_pos *pos)
+{
+    pos->percent = m->percent;
+    pos->page = bb_book_kind_of(name) == BB_BOOK_PAGES ? m->page : 0;
+    return bb_book_kind_of(name) == BB_BOOK_PAGES ? m->page > 0 : m->percent >= 0;
 }
 
 typedef struct fetch_job { const char *mp; bb_kr_meta *m; bb_status r; } fetch_job;
@@ -1376,11 +1325,11 @@ static bb_status fetch_busy(const char *mp, bb_kr_meta *m, const char *name)
     return j.r;
 }
 
-typedef struct write_job { const char *mp; double pct; bb_status r; } write_job;
+typedef struct write_job { const char *mp; bb_kr_pos pos; bb_status r; } write_job;
 static void write_task(void *c)
 {
     write_job *j = c;
-    j->r = bb_kr_write(&g.api, j->mp, j->pct);
+    j->r = bb_kr_write(&g.api, j->mp, j->pos);
 }
 
 typedef struct list_job { bb_entry_list *l; bb_status r; } list_job;
@@ -1392,73 +1341,47 @@ static void list_task(void *c)
 
 static void why_set(char *why, size_t n, const char *msg) { snprintf(why, n, "%s", msg); }
 
-/* Kindle -> 3DS also works when 3DSlibris has not paginated the book (PM_LATER). */
 static bool prog_prepare(job *j, char *why, size_t why_n)
 {
     char base[BB_DIR_MAX + 8];
-    if (!epub_name(j->b.name)) { why_set(why, why_n, "Only EPUB books can carry reading progress."); return false; }
     if (!dsl_base(base, sizeof base)) {
         why_set(why, why_n, "3DSlibris has no settings on the SD card yet. Open 3DSlibris once.");
         return false;
     }
-    if (!j->to_kindle) {
-        char mp[BB_PATH_MAX_LEN + 1];
-        bb_kr_meta m;
-        if (bb_kr_meta_path(j->b.kpath, mp, sizeof mp) != BB_OK) { why_set(why, why_n, "Unexpected Kindle path."); return false; }
-        bb_status r = fetch_busy(mp, &m, j->b.name);
-        if (r == BB_ERR_NOT_FOUND) { why_set(why, why_n, "The Kindle has no reading progress for this book yet."); return false; }
-        if (r != BB_OK) {
-            snprintf(why, why_n, "Could not read it from the Kindle (%s).", bb_status_str(r));
-            return false;
-        }
-        j->pct = m.percent;
-        j->pages = 0;
-        char epc[BB_DIR_MAX + 64];
-        bb_status fr = dsl_find_pages(base, m.title, &j->pages, epc, sizeof epc);
-        if (fr == BB_ERR_CONFLICT) { why_set(why, why_n, AMBIGUOUS_MSG); return false; }
-        j->pmode = (fr == BB_OK) ? PM_NOW : PM_LATER;
-        if (j->pmode == PM_NOW) j->page = dsl_page_for(epc, j->pages, j->pct);
-        return true;
+    if (j->to_reader) {
+        bb_status r = dsl_get(base, j->b.lpath, "", &j->pos);
+        if (r != BB_OK) why_set(why, why_n, dsl_why(r));
+        return r == BB_OK;
     }
-    char title[256], epc[BB_DIR_MAX + 64];
-    uint32_t page = 0;
-    if (dsl_title(base, j->b.lpath, title, sizeof title) != BB_OK) {
-        why_set(why, why_n, "3DSlibris has not listed this book yet. Open it there once.");
+    char mp[BB_PATH_MAX_LEN + 1];
+    bb_kr_meta m;
+    if (bb_kr_meta_path(j->b.kpath, mp, sizeof mp) != BB_OK) { why_set(why, why_n, "Unexpected KOReader path."); return false; }
+    bb_status r = fetch_busy(mp, &m, j->b.name);
+    if (r == BB_ERR_NOT_FOUND || (r == BB_OK && !kr_place(j->b.name, &m, &j->pos))) {
+        why_set(why, why_n, "KOReader has no reading progress for this book yet.");
         return false;
     }
-    bb_status fr = dsl_find_pages(base, title, &j->pages, epc, sizeof epc);
-    if (fr != BB_OK) {
-        why_set(why, why_n, fr == BB_ERR_CONFLICT ? AMBIGUOUS_MSG : "3DSlibris has not paginated this book yet. Open it there once.");
+    if (r != BB_OK) {
+        snprintf(why, why_n, "Could not read it from KOReader (%s).", bb_status_str(r));
         return false;
     }
-    if (dsl_read_page(base, j->b.lpath, &page) != BB_OK || page == 0) {
-        why_set(why, why_n, "3DSlibris has no reading position for this book.");
-        return false;
-    }
-    j->pct = dsl_pct_for(epc, j->pages, page);
-    j->pmode = PM_NOW;
+    snprintf(j->title, sizeof j->title, "%s", m.title);
     return true;
 }
 
 static bool prog_apply(job *j, const char *remote, char *why, size_t why_n)
 {
-    if (j->to_kindle) {
+    if (j->to_reader) {
         char mp[BB_PATH_MAX_LEN + 1];
-        if (bb_kr_meta_path(remote, mp, sizeof mp) != BB_OK) { why_set(why, why_n, "unexpected Kindle path"); return false; }
-        bb_status r = bb_kr_write(&g.api, mp, j->pct);
-        if (r != BB_OK) { snprintf(why, why_n, "Kindle: %s", bb_status_str(r)); return false; }
-        return true;
-    }
-    if (j->pmode == PM_LATER) {
-        if (pending_add(j->pct, j->got) != BB_OK) { why_set(why, why_n, "could not save it for later"); return false; }
+        if (bb_kr_meta_path(remote, mp, sizeof mp) != BB_OK) { why_set(why, why_n, "unexpected KOReader path"); return false; }
+        bb_status r = bb_kr_write(&g.api, mp, j->pos);
+        if (r != BB_OK) { snprintf(why, why_n, "KOReader: %s", bb_status_str(r)); return false; }
         return true;
     }
     char base[BB_DIR_MAX + 8];
-    if (!dsl_base(base, sizeof base) || dsl_write_page(base, j->got, j->page) != BB_OK) {
-        why_set(why, why_n, "could not edit the 3DSlibris settings");
-        return false;
-    }
-    return true;
+    bb_status r = dsl_base(base, sizeof base) ? dsl_put(base, j->got, j->title, j->pos) : BB_ERR_IO;
+    if (r != BB_OK) why_set(why, why_n, r == BB_ERR_CONFLICT ? "open it in 3DSlibris once" : "could not edit the 3DSlibris settings");
+    return r == BB_OK;
 }
 
 static bool need_wifi(void)
@@ -1468,22 +1391,22 @@ static bool need_wifi(void)
     return false;
 }
 
-static void load_kindle(void)
+static void load_reader(void)
 {
     detach_rows();
     bb_entry_list_free(&g.kl);
     if (!need_wifi()) return;
     list_job lj = {&g.kl, BB_ERR_NETWORK};
-    ui_busy_run("Loading the Kindle...", g.kdir, list_task, &lj);
+    ui_busy_run("Loading KOReader...", g.kdir, list_task, &lj);
     bb_status r = lj.r;
     if (r != BB_OK) {
         bb_entry_list_free(&g.kl);
-        set_error("Could not list the Kindle", r);
+        set_error("Could not list KOReader", r);
         return;
     }
     bb_library_filter_browse(&g.kl);
     bb_library_sort(&g.kl);
-    if (g.kl.truncated) set_fail("Kindle list cut short: too many items.");
+    if (g.kl.truncated) set_fail("KOReader list cut short: too many items.");
 }
 
 static void load_local(void)
@@ -1499,9 +1422,9 @@ static void load_local(void)
     bb_library_sort(&g.ll);
 }
 
-static void refresh(bool kindle, bool local)
+static void refresh(bool reader, bool local)
 {
-    if (kindle) load_kindle();
+    if (reader) load_reader();
     if (local) load_local();
     rebuild();
 }
@@ -1600,7 +1523,7 @@ static bb_status job_upload(job *j, char *remote_out, size_t remote_size)
     return r;
 }
 
-/* Any failure (including a Kindle too slow to hash a big file) keeps the 3DS copy. */
+/* Any failure (including a device too slow to hash a big file) keeps the 3DS copy. */
 static bool upload_verified(const job *j, const char *remote)
 {
     char want[BB_SHA256_HEX_LEN], have[BB_SHA256_HEX_LEN];
@@ -1631,7 +1554,7 @@ static bool sdr_shared(const book *b, const char *sdr)
     return shared;
 }
 
-static bool delete_kindle(const book *b)
+static bool delete_reader(const book *b)
 {
     if (!bb_platform_wifi_connected()) return false;
     if (bb_api_delete(&g.api, b->kpath, false) != BB_OK) return false;
@@ -1647,7 +1570,7 @@ typedef struct del_job { const book *b; bool ok; } del_job;
 static void del_task(void *c)
 {
     del_job *j = c;
-    j->ok = delete_kindle(j->b);
+    j->ok = delete_reader(j->b);
 }
 
 static bool delete_local(const book *b)
@@ -1660,27 +1583,27 @@ static void run_job(job *j)
 {
     char remote[BB_PATH_MAX_LEN + 1] = "", note[sizeof j->note];
     jstate st;
-    bb_status r = j->to_kindle ? job_upload(j, remote, sizeof remote) : job_download(j);
+    bb_status r = j->to_reader ? job_upload(j, remote, sizeof remote) : job_download(j);
     if (r == BB_OK) {
         st = J_DONE;
-        snprintf(note, sizeof note, "%s", j->to_kindle ? "Sent to Kindle" : "Saved to 3DS");
+        snprintf(note, sizeof note, "%s", j->to_reader ? "Sent to KOReader" : "Saved to 3DS");
         /* if progress fails, a move keeps the original (it holds the progress) */
         char why[80] = "", tail[56] = "";
         bool prog_ok = true;
         if (j->progress) {
             prog_ok = prog_apply(j, remote, why, sizeof why);
-            if (prog_ok) snprintf(tail, sizeof tail, ", %s", j->pmode == PM_LATER && !j->to_kindle ? "progress saved for later" : "progress carried");
+            if (prog_ok) snprintf(tail, sizeof tail, ", progress carried");
             else snprintf(tail, sizeof tail, ", progress failed");
         }
         if (j->move && !prog_ok) {
             snprintf(note, sizeof note, "Copied; progress failed (%s), original kept", why);
         } else {
-            if (j->move && !j->to_kindle) {
-                if (delete_kindle(&j->b)) snprintf(note, sizeof note, "Moved to 3DS");
-                else snprintf(note, sizeof note, "Copied; Kindle copy not deleted");
+            if (j->move && !j->to_reader) {
+                if (delete_reader(&j->b)) snprintf(note, sizeof note, "Moved to 3DS");
+                else snprintf(note, sizeof note, "Copied; KOReader copy not deleted");
             } else if (j->move) {
                 if (!upload_verified(j, remote)) snprintf(note, sizeof note, "Sent; not verified, 3DS copy kept");
-                else if (delete_local(&j->b)) snprintf(note, sizeof note, "Moved to Kindle");
+                else if (delete_local(&j->b)) snprintf(note, sizeof note, "Moved to KOReader");
                 else snprintf(note, sizeof note, "Sent; 3DS copy not deleted");
             }
             size_t n = strlen(note);
@@ -1692,7 +1615,7 @@ static void run_job(job *j)
         snprintf(note, sizeof note, "Cancelled");
     } else {
         st = J_FAILED;
-        snprintf(note, sizeof note, "%s", r == BB_ERR_CONFLICT && j->to_kindle ? "Already on the Kindle" : bb_status_str(r));
+        snprintf(note, sizeof note, "%s", r == BB_ERR_CONFLICT && j->to_reader ? "Already on KOReader" : bb_status_str(r));
     }
     LightLock_Lock(&g.lock);
     j->st = st;
@@ -1716,7 +1639,7 @@ static void queue_worker(void *ctx)
         } else if (run) {
             j->st = J_ACTIVE;
             j->done = 0;
-            j->total = j->to_kindle ? j->b.lsize : j->b.ksize;
+            j->total = j->to_reader ? j->b.lsize : j->b.ksize;
             j->t0 = osGetTime();
         }
         LightLock_Unlock(&g.lock);
@@ -1734,8 +1657,8 @@ static job *queued_job(const char *src)
 static bool queue_add(const book *b, bool move)
 {
     if (b->on_k == b->on_l) { set_fail("It is already on both devices."); return false; }
-    bool to_kindle = b->on_l;
-    job *old = queued_job(to_kindle ? b->lpath : b->kpath);
+    bool to_reader = b->on_l;
+    job *old = queued_job(to_reader ? b->lpath : b->kpath);
     if (old) { /* a Move upgrades a queued plain copy */
         if (move) old->move = true;
         return true;
@@ -1744,7 +1667,7 @@ static bool queue_add(const book *b, bool move)
     job *j = &g.q[g.nq++];
     memset(j, 0, sizeof *j);
     j->b = *b;
-    j->to_kindle = to_kindle;
+    j->to_reader = to_reader;
     j->move = move;
     j->st = J_QUEUED;
     snprintf(j->dest, sizeof j->dest, "%s", g.kdir);
@@ -1834,7 +1757,7 @@ static void run_delete(void)
     }
     if (g.dbook.on_k && g.chk_k) {
         del_job dj = {&g.dbook, false};
-        ui_busy_run("Deleting from the Kindle...", g.dbook.name, del_task, &dj);
+        ui_busy_run("Deleting from KOReader...", g.dbook.name, del_task, &dj);
         if (dj.ok) done++;
     }
     char msg[80];
@@ -1849,7 +1772,7 @@ static void open_dialog(dlg_kind k)
     if (!snapshot(cur(), &g.dbook)) { set_fail("Select a book first."); return; }
     if (k == DLG_MOVE && !can_copy(cur())) { set_fail("It is already on both devices."); return; }
     g.dlg = k;
-    bool kt = (g.tab == TAB_KINDLE);
+    bool kt = (g.tab == TAB_READER);
     g.chk_k = g.dbook.on_k && (kt || !g.dbook.on_l);
     g.chk_l = g.dbook.on_l && (!kt || !g.dbook.on_k);
 }
@@ -1884,9 +1807,9 @@ static bool open_copy_dialog(void)
     book first;
     for (int i = 0; i < g.nq; i++) {
         const job *j = &g.q[i];
-        if (j->st != J_QUEUED || j->asked || !epub_name(j->b.name)) continue;
+        if (j->st != J_QUEUED || j->asked) continue;
         if (n++ == 0) first = j->b;
-        if (j->to_kindle) up = true;
+        if (j->to_reader) up = true;
         else down = true;
     }
     if (n == 0) return false;
@@ -1910,7 +1833,7 @@ static void apply_choice(bool want, bool *quit)
         if (j->st != J_QUEUED || j->asked) continue;
         j->asked = true;
         j->progress = false;
-        if (!want || !epub_name(j->b.name)) continue;
+        if (!want) continue;
         char why[160];
         if (prog_prepare(j, why, sizeof why)) continue;
         if (bad++ == 0) {
@@ -1946,64 +1869,48 @@ static void open_sync(void)
 {
     const bb_row *r = cur();
     book b;
-    if (!can_sync(r) || !snapshot(r, &b)) { set_fail("Select an EPUB that is on both devices."); return; }
+    if (!can_sync(r) || !snapshot(r, &b)) { set_fail("Select a book that is on both devices."); return; }
     if (!need_wifi()) return;
     g.dbook = b;
     g.sync_k = g.sync_l = -1;
-    g.sync_pages = 0;
-    g.sync_why[0] = '\0';
-    char base[BB_DIR_MAX + 8], title[256] = "", mp[BB_PATH_MAX_LEN + 1];
+    g.sync_why[0] = g.sync_title[0] = '\0';
+    char base[BB_DIR_MAX + 8], mp[BB_PATH_MAX_LEN + 1];
     if (!dsl_base(base, sizeof base)) {
         snprintf(g.sync_why, sizeof g.sync_why, "3DSlibris has no settings on the SD card yet.");
     } else {
         bb_kr_meta m;
+        uint32_t total = 0;
         if (bb_kr_meta_path(b.kpath, mp, sizeof mp) == BB_OK && fetch_busy(mp, &m, b.name) == BB_OK) {
-            g.sync_k = m.percent;
-            snprintf(title, sizeof title, "%s", m.title);
+            snprintf(g.sync_title, sizeof g.sync_title, "%s", m.title);
+            total = bb_kr_total(&m);
+            if (kr_place(b.name, &m, &g.sync_kpos)) g.sync_k = g.sync_kpos.page ? bb_progress_from_page(m.page, total) : m.percent;
         }
-        char t3[256];
-        if (dsl_title(base, b.lpath, t3, sizeof t3) == BB_OK) snprintf(title, sizeof title, "%s", t3);
-        uint32_t page = 0;
-        bb_status fr = dsl_find_pages(base, title, &g.sync_pages, g.sync_epc, sizeof g.sync_epc);
-        if (fr != BB_OK) g.sync_pages = 0;
-        if (fr == BB_OK && dsl_read_page(base, b.lpath, &page) == BB_OK && page > 0)
-            g.sync_l = dsl_pct_for(g.sync_epc, g.sync_pages, page);
-        if (g.sync_k < 0) snprintf(g.sync_why, sizeof g.sync_why, "The Kindle has no reading progress for this book.");
-        else if (g.sync_pages == 0) snprintf(g.sync_why, sizeof g.sync_why, "%s", fr == BB_ERR_CONFLICT ? "More than one page layout in 3DSlibris: cannot tell the page." : "3DSlibris has not paginated this book: open it there once.");
-        else if (g.sync_l < 0) snprintf(g.sync_why, sizeof g.sync_why, "3DSlibris has no reading position for this book yet.");
+        bb_status r = dsl_get(base, b.lpath, g.sync_title, &g.sync_lpos);
+        if (r == BB_OK) g.sync_l = g.sync_lpos.page ? bb_progress_from_page(g.sync_lpos.page, total) : g.sync_lpos.percent;
+        if (g.sync_k < 0) snprintf(g.sync_why, sizeof g.sync_why, "KOReader has no reading progress for this book.");
+        else if (r != BB_OK) snprintf(g.sync_why, sizeof g.sync_why, "%s", dsl_why(r));
     }
     g.dlg = DLG_SYNC;
 }
 
-static void sync_apply(bool kindle_wins)
+static void sync_apply(bool reader_wins)
 {
-    char msg[120], base[BB_DIR_MAX + 8];
-    if ((kindle_wins && g.sync_k < 0) || (!kindle_wins && g.sync_l < 0)) return;
+    char base[BB_DIR_MAX + 8];
+    if ((reader_wins && g.sync_k < 0) || (!reader_wins && g.sync_l < 0)) return;
     g.dlg = DLG_NONE;
     if (!dsl_base(base, sizeof base)) { set_fail("3DSlibris settings not found."); return; }
-    if (kindle_wins) {
-        if (g.sync_pages) {
-            uint32_t page = dsl_page_for(g.sync_epc, g.sync_pages, g.sync_k);
-            if (dsl_write_page(base, g.dbook.lpath, page) == BB_OK) {
-                snprintf(msg, sizeof msg, "3DS now at page %u of %u.", (unsigned)page, (unsigned)g.sync_pages);
-                set_status(msg);
-            } else {
-                set_fail("Could not edit the 3DSlibris settings.");
-            }
-        } else if (pending_add(g.sync_k, g.dbook.lpath) == BB_OK) {
-            set_status("Saved: it is applied once 3DSlibris has opened the book.");
-        } else {
-            set_fail("Could not save the progress.");
-        }
+    if (reader_wins) {
+        bb_status r = dsl_put(base, g.dbook.lpath, g.sync_title, g.sync_kpos);
+        if (r == BB_OK) set_status("3DS progress updated.");
+        else set_fail(r == BB_ERR_CONFLICT ? dsl_why(r) : "Could not edit the 3DSlibris settings.");
         return;
     }
     char mp[BB_PATH_MAX_LEN + 1];
-    if (bb_kr_meta_path(g.dbook.kpath, mp, sizeof mp) != BB_OK) { set_fail("Unexpected Kindle path."); return; }
-    write_job wj = {mp, g.sync_l, BB_ERR_NETWORK};
+    if (bb_kr_meta_path(g.dbook.kpath, mp, sizeof mp) != BB_OK) { set_fail("Unexpected KOReader path."); return; }
+    write_job wj = {mp, g.sync_lpos, BB_ERR_NETWORK};
     ui_busy_run("Writing your place...", g.dbook.name, write_task, &wj);
-    bb_status r = wj.r;
-    if (r == BB_OK) set_status("Kindle progress updated.");
-    else set_error("Could not write the Kindle progress", r);
+    if (wj.r == BB_OK) set_status("KOReader progress updated.");
+    else set_error("Could not write the KOReader progress", wj.r);
 }
 
 static void open_move_or_sync(void)
@@ -2040,10 +1947,10 @@ static const bb_row *row_at(int y)
 static bool tap_list(int x, int y, bool *quit)
 {
     if (ui_in(x, y, 8, 6, 60, 28)) return true;
-    if (ui_in(x, y, 74, 6, 82, 28)) { if (g.tab != TAB_KINDLE) switch_view(TAB_KINDLE, g.filter); return false; }
+    if (ui_in(x, y, 74, 6, 82, 28)) { if (g.tab != TAB_READER) switch_view(TAB_READER, g.filter); return false; }
     if (ui_in(x, y, 156, 6, 82, 28)) { if (g.tab != TAB_3DS) switch_view(TAB_3DS, g.filter); return false; }
     if (ui_in(x, y, 244, 6, 68, 28)) { refresh(true, true); return false; }
-    if (g.tab == TAB_KINDLE && ui_in(x, y, 8, 38, 28, 22)) { go_up(); return false; }
+    if (g.tab == TAB_READER && ui_in(x, y, 8, 38, 28, 22)) { go_up(); return false; }
     if (g.tab == TAB_3DS && y >= 38 && y < 60) {
         for (int f = 0; f < F_COUNT; f++)
             if (x >= g.chip_x[f] && x < g.chip_x[f] + g.chip_w[f]) { switch_view(TAB_3DS, f); return false; }
@@ -2115,18 +2022,12 @@ bool browser_run(const bb_config *cfg)
     LightLock_Init(&g.lock);
     g.cfg = cfg;
     if (bb_api_init(&g.api, bb_platform_http(), cfg->base_url, cfg->token, false) != BB_OK) return false;
-    snprintf(g.kdir, sizeof g.kdir, "%s", cfg->kindle_dir);
+    snprintf(g.kdir, sizeof g.kdir, "%s", cfg->reader_dir);
     const char *h = strstr(cfg->base_url, "://");
     snprintf(g.host, sizeof g.host, "%.*s", (int)sizeof g.host - 1, h ? h + 3 : cfg->base_url);
     char *colon = strchr(g.host, ':');
     if (colon) *colon = '\0';
     refresh(true, true);
-    int applied = pending_apply();
-    if (applied) {
-        char msg[80];
-        snprintf(msg, sizeof msg, "Reading progress set for %d book%s in 3DSlibris.", applied, applied == 1 ? "" : "s");
-        set_status(msg);
-    }
 
     bool quit = true; /* also true when the HOME menu ends aptMainLoop() */
     int up_count = 0, down_count = 0;
@@ -2191,7 +2092,7 @@ bool browser_run(const bb_config *cfg)
         }
         if (down & KEY_START) break;
         if (down & KEY_SELECT) { quit = false; break; }
-        if ((down & KEY_L) && g.tab != TAB_KINDLE) switch_view(TAB_KINDLE, g.filter);
+        if ((down & KEY_L) && g.tab != TAB_READER) switch_view(TAB_READER, g.filter);
         if ((down & KEY_R) && g.tab != TAB_3DS) switch_view(TAB_3DS, g.filter);
         if (repeat(down & KEY_DUP, held & KEY_DUP, &up_count)) move_cursor(-1);
         if (repeat(down & KEY_DDOWN, held & KEY_DDOWN, &down_count)) move_cursor(1);
@@ -2204,7 +2105,7 @@ bool browser_run(const bb_config *cfg)
         }
         if (down & KEY_X) open_move_or_sync();
         if (down & KEY_Y) open_dialog(DLG_DELETE);
-        if ((down & KEY_B) && g.tab == TAB_KINDLE) go_up();
+        if ((down & KEY_B) && g.tab == TAB_READER) go_up();
         draw_screen();
     }
 

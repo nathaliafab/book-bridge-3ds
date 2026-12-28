@@ -1,17 +1,20 @@
 /* SPDX-License-Identifier: LicenseRef-TBD
  *
- * Reading progress between the Kindle (KOReader) and the 3DS (3DSlibris).
+ * Reading progress between KOReader and the 3DS (3DSlibris).
  *
- *  - KOReader keeps "<Title>.sdr/metadata.<ext>.lua" next to each book, with percent_finished (0..1).
- *  - 3DSlibris keeps only a page number per book, in <base>/3dslibris.xml (1-based), and the total
- *    number of pages of each book in its page cache <base>/cache/epub/<hash>.epc.
- * So progress travels as a fraction of the book: page = percent * pages. Only EPUB is supported.
+ *  - KOReader keeps "<Title>.sdr/metadata.<ext>.lua" next to each book: percent_finished (0..1), and
+ *    last_page (1-based) for books with fixed pages.
+ *  - 3DSlibris keeps a 1-based page per book in <base>/3dslibris.xml. For text books it also saves the
+ *    total it refers to (pages=".."), and moves the page by itself when the layout has another total.
+ *    The page cache of an EPUB, <base>/cache/epub/<hash>.epc, has the words per page: more precise.
+ * Books with fixed pages (PDF, CBZ...) carry the page number; text books carry a fraction of the book.
  *
  * Everything here is portable (no 3DS headers). See tests/unit/test_progress.c.
  */
 #ifndef BB_PROGRESS_H
 #define BB_PROGRESS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,34 +25,39 @@
 /* ---- KOReader ---- */
 
 typedef struct bb_kr_meta {
-    double percent;     /* percent_finished, 0..1 */
+    double percent;     /* percent_finished, 0..1; < 0 when absent */
+    uint32_t page;      /* last_page, 0 when absent (text books) */
+    uint32_t pages;     /* doc_pages, 0 when absent */
     char title[256];    /* doc_props.title, "" when absent */
 } bb_kr_meta;
 
-/* BB_ERR_PARSE when there is no usable percent_finished. */
+/* BB_ERR_PARSE when there is no usable position. */
 bb_status bb_kr_parse(const char *lua, size_t len, bb_kr_meta *out);
 
-/* A minimal metadata file for a book that has none yet. Returns its length, 0 if it does not fit. */
-size_t bb_kr_build(char *out, size_t cap, double percent);
+/* A position to write: page for books with fixed pages, or page = 0 and a percent for text books. */
+typedef struct bb_kr_pos {
+    double percent;
+    uint32_t page;
+} bb_kr_pos;
 
-/* "/a/Title.epub" -> "/a/Title.sdr/metadata.epub.lua" (extension lower-cased). */
+/* A minimal metadata file for a book that has none yet. Returns its length, 0 if it does not fit. */
+size_t bb_kr_build(char *out, size_t cap, bb_kr_pos pos);
+
+/* "/a/Title.epub" -> "/a/Title.sdr/metadata.epub.lua". Like KOReader, only the last extension counts. */
 bb_status bb_kr_meta_path(const char *book_path, char *out, size_t out_size);
 
-/* Downloads and parses the metadata file. BB_ERR_NOT_FOUND when the Kindle has none. */
+/* Downloads and parses the metadata file. BB_ERR_NOT_FOUND when there is none. */
 bb_status bb_kr_fetch(bb_api *api, const char *meta_path, bb_kr_meta *out);
 
 /*
- * Changes the reading position inside existing KOReader metadata: sets percent_finished and last_percent
- * and drops last_xpointer (KOReader would prefer it over the percentage). Highlights, notes and every
- * other setting stay. *out is malloc'd.
+ * Changes the reading position inside existing KOReader metadata. Text: sets percent_finished and last_percent
+ * and drops last_xpointer (KOReader would prefer it over the percentage). Fixed pages: sets last_page, and
+ * percent_finished when the total is known. Highlights, notes and every other setting stay. *out is malloc'd.
  */
-bb_status bb_kr_patch(const char *lua, size_t len, double percent, char **out, size_t *out_len);
+bb_status bb_kr_patch(const char *lua, size_t len, bb_kr_pos pos, char **out, size_t *out_len);
 
-/*
- * Makes the Kindle's reading position for a book equal to percent: patches its metadata file, or
- * creates one when the book has none. Existing highlights and settings are kept.
- */
-bb_status bb_kr_write(bb_api *api, const char *meta_path, double percent);
+/* Patches the book's metadata file, or creates one when it has none. */
+bb_status bb_kr_write(bb_api *api, const char *meta_path, bb_kr_pos pos);
 
 /* ---- 3DSlibris ---- */
 
@@ -86,13 +94,33 @@ double bb_progress_from_page_w(uint32_t page, const uint32_t *starts, uint32_t p
 bb_status bb_dsl_manifest_title(const char *manifest, size_t len, const char *book_path, char *title,
                                 size_t title_size);
 
-/* 3dslibris.xml: the page of <book file=".." folder=".."> (0 when it has none), BB_ERR_NOT_FOUND if no such book. */
-bb_status bb_dsl_xml_get_page(const char *xml, size_t len, const char *file, const char *folder,
-                              uint32_t *page);
+/* Total pages of a book with fixed pages, 0 when KOReader did not save it. */
+uint32_t bb_kr_total(const bb_kr_meta *m);
 
-/* Sets that page (adding the <book> entry if missing). *out is malloc'd; the caller frees it. */
-bb_status bb_dsl_xml_set_page(const char *xml, size_t len, const char *file, const char *folder,
-                              uint32_t page, char **out, size_t *out_len);
+/* What 3dslibris.xml says about a book. */
+typedef struct bb_dsl_pos {
+    uint32_t page;         /* 1-based, 0 when it has none */
+    uint32_t pages;        /* the total that page and the bookmarks refer to, 0 when absent */
+    uint32_t max_bookmark; /* 0 when it has none */
+} bb_dsl_pos;
+
+/* BB_ERR_NOT_FOUND if there is no <book file=".." folder="..">. */
+bb_status bb_dsl_xml_get_pos(const char *xml, size_t len, const char *file, const char *folder, bb_dsl_pos *pos);
+
+/* Sets page and pages (0 = unknown), adding the <book> entry if missing. *out is malloc'd. */
+bb_status bb_dsl_xml_set_pos(const char *xml, size_t len, const char *file, const char *folder, uint32_t page,
+                             uint32_t pages, char **out, size_t *out_len);
+
+/*
+ * The page and total to write so that 3DSlibris opens a text book at percent. known_page of known_pages is that
+ * place in the book's page cache, or 0 of 0. An existing total is kept, because the bookmarks refer to it.
+ * BB_ERR_CONFLICT when there are bookmarks without a total: 3DSlibris must open the book first.
+ */
+bb_status bb_dsl_place(const bb_dsl_pos *cur, double percent, uint32_t known_page, uint32_t known_pages,
+                       uint32_t *page, uint32_t *pages);
+
+/* True and *percent when the saved total can be trusted. */
+bool bb_dsl_pos_percent(const bb_dsl_pos *pos, double *percent);
 
 /* ---- small file helpers (through bb_fs) ---- */
 

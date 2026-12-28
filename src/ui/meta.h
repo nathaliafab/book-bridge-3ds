@@ -16,7 +16,7 @@ typedef struct ui_meta {
 
 /*
  * Call once per frame with the selected EPUB (path NULL when none). Returns its metadata once it is
- * ready, NULL before that or when it could not be read. A Kindle book (remote) is only fetched while
+ * ready, NULL before that or when it could not be read. A KOReader book (remote) is only fetched while
  * net_ok, because the network is shared with transfers.
  */
 const ui_meta *ui_meta_track(bb_api *api, const char *path, int64_t size, bool remote, bool net_ok);

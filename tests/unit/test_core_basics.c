@@ -149,7 +149,7 @@ static void test_net_policy(void)
     CHECK_INT(bb_net_check_base_url("http://127.0.0.1:8080", false), BB_NET_PUBLIC_IP_OVER_HTTP);
     CHECK_INT(bb_net_check_base_url("http://127.0.0.1:8080", true), BB_NET_OK);
     CHECK_INT(bb_net_check_base_url("http://example.com", false), BB_NET_HOSTNAME_OVER_HTTP);
-    CHECK_INT(bb_net_check_base_url("http://kindle.local:54321", false), BB_NET_HOSTNAME_OVER_HTTP);
+    CHECK_INT(bb_net_check_base_url("http://reader.local:54321", false), BB_NET_HOSTNAME_OVER_HTTP);
     CHECK_INT(bb_net_check_base_url("http://192.168.0.1.evil.com", false), BB_NET_HOSTNAME_OVER_HTTP);
     CHECK_INT(bb_net_check_base_url("http://192.168.0.042", false), BB_NET_HOSTNAME_OVER_HTTP);
     CHECK_INT(bb_net_check_base_url("http://0x7f.0.0.1", false), BB_NET_HOSTNAME_OVER_HTTP);

@@ -28,14 +28,14 @@ bb_http_transport *bb_platform_http(void);
 void bb_platform_http_cleanup(void);
 
 /*
- * HTTPS to a Kindle. Its certificate is self-signed, so trust is a pinned public key: base64(SHA-256 of the
+ * HTTPS to a KOReader device. Its certificate is self-signed, so trust is a pinned public key: base64(SHA-256 of the
  * key), the same format as bb_config.pin. The pin applies to every https request; "" means none, and then
  * https fails closed.
  */
 void bb_platform_http_set_pin(const char *pin);
 
 /*
- * First contact with an https Kindle: connects (sending nothing private) and returns the pin of the key it
+ * First contact with an https device: connects (sending nothing private) and returns the pin of the key it
  * presents, plus a short fingerprint ("47:DE:C4:42:98:FC:1C:14") for the person to read.
  */
 #define BB_FP_LEN 32

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #ifdef BB_HAVE_FONT
+#include "filename.h"
 #include "fredoka_bin.h"
 #endif
 
@@ -711,7 +712,7 @@ static void rr_ink(float x, float y, float w, float h, float r, u32 fill, float 
     ui_round_rect(x + sw, y + sw, w - 2 * sw, h - 2 * sw, r - sw > 1 ? r - sw : 1, fill);
 }
 
-void ui_kindle(float x, float y, float h)
+void ui_reader(float x, float y, float h)
 {
     const float w = h * 0.75f, sw = h > 60 ? 2.5f : 1.8f, r = w * 0.1f, m = w * 0.1f;
     ui_round_rect(x + 3, y + 3, w, h, r, ui_color_ink());
@@ -795,7 +796,7 @@ void ui_book(float cx, float cy, float scale, float deg, u32 fill)
              ui_alpha(ui_color_ink(), 0.18f));
 }
 
-/* The curve the books follow: a cubic from the Kindle to the 3DS. */
+/* The curve the books follow: a cubic from the reader to the 3DS. */
 static void arc_point(float cy, float t, float *px, float *py)
 {
     const float x0 = 132, x1 = 160, x2 = 240, x3 = 268, rise = 84;
@@ -806,7 +807,7 @@ static void arc_point(float cy, float t, float *px, float *py)
 
 void ui_hero(float cy, float speed)
 {
-    ui_kindle(48, cy - 48, 96);
+    ui_reader(48, cy - 48, 96);
     ui_3ds(280, cy - 43, 80);
     float x, y;
     for (int i = 1; i < 28; i++) { /* the dotted path */
@@ -852,9 +853,7 @@ void ui_cover(float x, float y, float w, float h, const char *name)
     ui_round_rect(x + w * 0.3f, y + h * 0.12f + 7, w * 0.36f, 2.6f, 1.3f, ui_alpha(ui_color_ink(), 0.5f));
     /* the title, cut to what fits the lower part of the cover */
     char t[96], shown[64];
-    snprintf(t, sizeof t, "%s", name);
-    char *dot = strrchr(t, '.');
-    if (dot && dot != t && strlen(dot + 1) <= 5) *dot = '\0';
+    snprintf(t, sizeof t, "%.*s", (int)bb_filename_stem_len(name), name);
     int lines = (int)(h * 0.5f / 14.0f), per_line = (int)((w * 0.62f) / 5.6f);
     size_t cap = (size_t)(lines * per_line * 0.8f);
     if (cap < 8) cap = 8;

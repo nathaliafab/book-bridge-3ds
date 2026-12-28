@@ -20,8 +20,13 @@
  */
 bb_status bb_filename_sanitize(const char *in, size_t max_bytes, char *out, size_t out_size);
 
-/* Allow-list of book formats (case-insensitive): .epub .pdf .mobi */
+/* The formats that both KOReader and 3DSlibris open. TEXT is laid out again on each device; PAGES has fixed pages. */
+typedef enum bb_book_kind { BB_BOOK_NONE, BB_BOOK_TEXT, BB_BOOK_PAGES } bb_book_kind;
+bb_book_kind bb_book_kind_of(const char *name);
 bool bb_filename_ext_allowed(const char *name);
+
+/* Length of the name without its extension; ".fb2.zip" counts as one extension. */
+size_t bb_filename_stem_len(const char *name);
 
 typedef bool (*bb_exists_fn)(const char *name, void *ctx);
 
