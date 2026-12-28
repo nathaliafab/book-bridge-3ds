@@ -18,19 +18,29 @@ Books land where [3DSlibris](https://github.com/RigleGit/3dslibris) reads them (
 
 <table>
   <tr>
-    <td align="center"><img src="images/01-connecting.jpg" width="250" alt="Connecting to KOReader"><br><sub>Connecting to KOReader</sub></td>
-    <td align="center"><img src="images/02-koreader-folders.jpg" width="250" alt="Browsing KOReader folders"><br><sub>Browsing KOReader folders</sub></td>
-    <td align="center"><img src="images/03-koreader-book-details.jpg" width="250" alt="A KOReader book and where it will be saved"><br><sub>A KOReader book and where it will be saved</sub></td>
+    <td align="center"><img src="images/01-connect.jpg" width="250" alt="Ready to connect"><br><sub>Ready to connect</sub></td>
+    <td align="center"><img src="images/02-connecting.jpg" width="250" alt="Connecting to KOReader"><br><sub>Connecting to KOReader</sub></td>
+    <td align="center"><img src="images/03-koreader-folders.jpg" width="250" alt="Browsing KOReader folders"><br><sub>Browsing KOReader folders</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="images/04-book-cover-on-both-devices.jpg" width="250" alt="Cover, title and author from the EPUB"><br><sub>Cover, title and author from the EPUB</sub></td>
-    <td align="center"><img src="images/05-3ds-library.jpg" width="250" alt="3DS library with filters"><br><sub>3DS library with filters</sub></td>
-    <td align="center"><img src="images/06-carry-progress-dialog.jpg" width="250" alt="Carry the reading progress or not"><br><sub>Carry the reading progress or not</sub></td>
+    <td align="center"><img src="images/04-koreader-book.jpg" width="250" alt="A KOReader book and where it will be saved"><br><sub>A KOReader book and where it will be saved</sub></td>
+    <td align="center"><img src="images/05-on-both-devices.jpg" width="250" alt="Cover, title and author from the EPUB"><br><sub>Cover, title and author from the EPUB</sub></td>
+    <td align="center"><img src="images/06-3ds-library.jpg" width="250" alt="3DS library with filters"><br><sub>3DS library with filters</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="images/07-transfer-queue.jpg" width="250" alt="Transfer queue"><br><sub>Transfer queue</sub></td>
-    <td align="center"><img src="images/08-choose-progress.jpg" width="250" alt="Which progress to keep"><br><sub>Which progress to keep</sub></td>
-    <td align="center"><img src="images/09-progress-not-paginated.jpg" width="250" alt="Progress warning (book not paginated yet)"><br><sub>Progress warning (book not paginated yet)</sub></td>
+    <td align="center"><img src="images/07-carry-progress.jpg" width="250" alt="Carry the reading progress or not"><br><sub>Carry the reading progress or not</sub></td>
+    <td align="center"><img src="images/08-downloading.jpg" width="250" alt="Downloading"><br><sub>Downloading</sub></td>
+    <td align="center"><img src="images/09-download-done.jpg" width="250" alt="Saved to the 3DS"><br><sub>Saved to the 3DS</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/10-sending.jpg" width="250" alt="Sending to KOReader"><br><sub>Sending to KOReader</sub></td>
+    <td align="center"><img src="images/11-reading-position.jpg" width="250" alt="Reading your place"><br><sub>Reading your place</sub></td>
+    <td align="center"><img src="images/12-choose-progress.jpg" width="250" alt="Which progress to keep"><br><sub>Which progress to keep</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="images/13-no-progress-yet.jpg" width="250" alt="No reading progress yet"><br><sub>No reading progress yet</sub></td>
+    <td align="center"><img src="images/14-send-book-only.jpg" width="250" alt="Progress cannot go along"><br><sub>Progress cannot go along</sub></td>
+    <td align="center"><img src="images/15-delete.jpg" width="250" alt="Choose where to delete"><br><sub>Choose where to delete</sub></td>
   </tr>
 </table>
 
