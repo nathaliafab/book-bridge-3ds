@@ -15,6 +15,7 @@
 #include "ui/busy.h"
 #include "ui/scan.h"
 #include "ui/ui.h"
+#include "ui/updater.h"
 #include "url.h"
 #include "zenfm_api.h"
 
@@ -742,6 +743,7 @@ int main(void)
         ui_exit();
         return 1;
     }
+    g_quit = bb_updater_run();
     bb_config_defaults(&g_cfg);
     bool migrate = false;
     int loaded = load_config(&migrate);

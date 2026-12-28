@@ -14,6 +14,7 @@
 #include "entry.h"
 #include "fs.h"
 #include "http_transport.h"
+#include "release.h"
 
 /* Wi-Fi status + socket buffer + libcurl. Call once at start-up, bb_platform_exit() at the end. */
 bool bb_platform_init(void);
@@ -54,6 +55,14 @@ bb_status bb_platform_unseal(const void *blob, size_t n, void *out, size_t out_c
 /* SD-card filesystem (sdmc:/). */
 bb_fs *bb_platform_fs(void);
 bb_status bb_platform_mkdirs(const char *dir); /* like mkdir -p, under sdmc:/ only */
+
+/* In-app update (update_3ds.c). check, download and install block: call them from a worker. */
+bool bb_platform_update_supported(void); /* false for the .3dsx */
+bb_status bb_platform_update_check(bb_release *out, volatile bool *cancel);
+bb_status bb_platform_update_download(const bb_release *rel, volatile bool *cancel, volatile uint32_t *done);
+bb_status bb_platform_update_install(volatile uint32_t *done, unsigned long *code);
+void bb_platform_update_discard(void);
+void bb_platform_update_relaunch(void); /* takes effect when main() returns */
 
 /* Shutdown safety nets (see exit.c): call bb_exit_watchdog() right before cleanup starts. */
 void bb_exit_watchdog(void);

@@ -22,8 +22,10 @@ APP_DESCRIPTION := Move books between a Kindle and the 3DS
 APP_AUTHOR      := nathaliafab
 # Version of the .cia (shown in FBI / the HOME menu). Raise it for every release: the console only treats
 # an install as an update when the version is higher than the installed one.
-VERSION         := 1.0.1
+VERSION         := 1.1.0
 VERSION_PARTS   := $(subst ., ,$(VERSION))
+# header 0x2040 + certificates 0xA00 + ticket 0x380 + 0x1DC into the TMD
+CIA_VERSION_OFFSET := 12188
 ICON            := meta/icon.png
 
 # Heading font via mkbcfnt (tex3ds); without it the system font is used.
@@ -34,7 +36,7 @@ endif
 
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS   := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -std=gnu11 \
-            -DCJSON_NESTING_LIMIT=32 -D__3DS__ $(FONT_DEFS) $(INCLUDE)
+            -DCJSON_NESTING_LIMIT=32 -D__3DS__ -DBB_VERSION=\"$(VERSION)\" $(FONT_DEFS) $(INCLUDE)
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 # order matters: curl before mbedtls, libctru last
@@ -66,9 +68,16 @@ $(BUILD):
 # CIA = the same .elf + icon + banner + descriptor meta/app.rsf
 cia: all
 	bannertool makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr
-	makerom -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(TARGET).smdh \
+	makerom -f cia -o $(BUILD)/$(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(TARGET).smdh \
 	        -banner $(BUILD)/banner.bnr -exefslogo -target t \
 	        -major $(word 1,$(VERSION_PARTS)) -minor $(word 2,$(VERSION_PARTS)) -micro $(word 3,$(VERSION_PARTS))
+	@set -- $(VERSION_PARTS); want=$$(($$1 * 1024 + $$2 * 16 + $$3)); \
+	set -- $$(od -An -tu1 -j$(CIA_VERSION_OFFSET) -N2 $(BUILD)/$(TARGET).cia); got=$$(($$1 * 256 + $$2)); \
+	if [ $$got -ne $$want ]; then \
+	    echo "error: makerom wrote version $$got instead of $$want ($(VERSION)). Run: docker compose build" >&2; \
+	    exit 1; \
+	fi
+	mv $(BUILD)/$(TARGET).cia $(TARGET).cia
 
 clean:
 	rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).cia $(TARGET).smdh $(TARGET).elf
@@ -86,6 +95,7 @@ fredoka.bin: $(TOPDIR)/data/Fredoka-SemiBold.ttf $(TOPDIR)/data/fredoka_chars.tx
 	@$(bin2o)
 ui.o: fredoka_bin.h
 endif
+updater.o: $(TOPDIR)/Makefile
 # vendored code: do not touch it, just silence its warnings
 decode.o identify.o quirc.o version_db.o cJSON.o: CFLAGS += -w
 -include $(OFILES:.o=.d)

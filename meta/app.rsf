@@ -38,6 +38,7 @@ AccessControlInfo:
   ResourceLimitCategory   : Application
   ServiceAccessControl:
     - APT:U
+    - am:net
     - cam:u         # camera (QR scan)
     - ac:u          # Wi-Fi
     - cfg:u
@@ -125,6 +126,7 @@ SystemControlInfo:
 
   # System modules that provide the services above
   Dependency:
+    am: 0x0004013000001502
     ac: 0x0004013000002402
     camera: 0x0004013000001602
     cfg: 0x0004013000001702

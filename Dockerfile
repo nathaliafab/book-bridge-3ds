@@ -10,9 +10,12 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential cmake git ca-certificates zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
-# makerom (CIA packaging)
+# makerom (CIA packaging); sed works around github.com/3DSGuy/Project_CTR/pull/173 (minor version dropped)
 RUN git clone --depth 1 https://github.com/3DSGuy/Project_CTR.git /tmp/ctr && \
-    cd /tmp/ctr/makerom && (make deps || true) && make -j"$(nproc)" && \
+    cd /tmp/ctr/makerom && \
+    sed -i -E 's/\bVER_(MAJOR|MINOR|PATCH)\b/APP_VER_\1/' src/version.h && \
+    sed -i 's/ VER_MAJOR, VER_MINOR, VER_PATCH/ APP_VER_MAJOR, APP_VER_MINOR, APP_VER_PATCH/' src/user_settings.c && \
+    (make deps || true) && make -j"$(nproc)" && \
     cp bin/makerom /usr/local/bin/ && rm -rf /tmp/ctr
 
 # bannertool (CIA banner)
